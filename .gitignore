@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+*.pt
+*.pth
+*.safetensors
+*.npz
+*.tar.gz
+*.zip
+checkpoints/
+.venv/
+.pytest_cache/
+*.log
+.DS_Store
