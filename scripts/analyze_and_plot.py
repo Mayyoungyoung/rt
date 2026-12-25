@@ -462,7 +462,7 @@ def summarize_results(
     plt.savefig(out_dir / "fig4_theory_and_ood.png")
     plt.close()
 
-    # ---------------- FIGURE 5: Real 3.6B Pi0.5 Stage 0 & Stage 1 Validation ----------------
+    # ---------------- FIGURE 5: Real 3.6B Pi0.5 Stage 0, Stage 1 & Cross-Domain 2-Teacher ----------------
     if pi05_results_dir is not None and pi05_results_dir.exists():
         stage0_files = [
             ("MetaWorld RL Teacher", pi05_results_dir / "stage0_pi05_mw_nostate.json"),
@@ -471,10 +471,12 @@ def summarize_results(
         ]
         avail_s0 = [(lbl, fp) for lbl, fp in stage0_files if fp.exists()]
         stage1_runs = sorted(pi05_results_dir.glob("pi05_*_seed*.json"))
-        if avail_s0 or stage1_runs:
-            ncols = 2 if (avail_s0 and stage1_runs) else 1
-            fig, axes = plt.subplots(1, ncols, figsize=(6.8 * ncols, 4.6), dpi=180)
-            if ncols == 1:
+        md_file = pi05_results_dir / "multidomain_fc_mopd_full_seed42.json"
+        has_md = md_file.exists()
+        panels = int(bool(avail_s0)) + int(bool(stage1_runs)) + int(has_md)
+        if panels > 0:
+            fig, axes = plt.subplots(1, panels, figsize=(6.2 * panels, 4.5), dpi=180)
+            if panels == 1:
                 axes = [axes]
             ax_idx = 0
             if avail_s0:
@@ -506,12 +508,12 @@ def summarize_results(
                 ax.set_xticklabels([s[2] for s in sampler_keys], fontsize=8.0)
                 ax.set_ylim(0, 108)
                 ax.set_ylabel("Zero-Training Success Rate (%)")
-                ax.set_title("Real 3.6B Pi0.5 Stage 0: Multi-Model Sampler Health", fontweight="bold")
+                ax.set_title("Stage 0: 3.6B Pi0.5 Multi-Model Sampler Health", fontweight="bold")
                 ax.grid(axis="y", alpha=0.3)
-                ax.legend(fontsize=8.0, loc="lower left")
+                ax.legend(fontsize=7.8, loc="lower left")
 
             if stage1_runs:
-                ax = axes[ax_idx]
+                ax = axes[ax_idx]; ax_idx += 1
                 s1_colors = {
                     "G1_velocity_mopd": "#6e6e6e",
                     "G2_mopd_env_ppo": "#1f77b4",
@@ -519,22 +521,49 @@ def summarize_results(
                     "G4_reopd": "#ff7f0e",
                     "fc_mopd_full": "#d62728",
                 }
+                s1_order = ["G1_velocity_mopd", "G2_mopd_env_ppo", "G4_reopd", "G3_fc_mopd_fixed", "fc_mopd_full"]
+                by_name = {}
                 for fp in stage1_runs:
                     with open(fp, "r", encoding="utf-8") as f:
                         r1 = json.load(f)
-                    ename = r1.get("exp_name", fp.stem)
+                    by_name[r1.get("exp_name", fp.stem)] = r1
+                for ename in [k for k in s1_order if k in by_name]:
+                    r1 = by_name[ename]
                     rh = r1.get("round_history", [])
                     if not rh:
                         continue
                     rds = [h["round"] for h in rh]
                     kls = [h.get("loss_kl", h.get("mean_kl", 0.0)) for h in rh]
-                    ax.plot(rds, kls, marker="o", linewidth=2.2, color=s1_colors.get(ename, None), label=DISPLAY_NAMES.get(ename, ename))
+                    lw = 2.6 if ename in ("fc_mopd_full", "G3_fc_mopd_fixed") else 1.8
+                    ax.plot(rds, kls, marker="o", linewidth=lw, color=s1_colors.get(ename, None), label=DISPLAY_NAMES.get(ename, ename))
                 ax.set_xticks([1, 2, 3, 4])
                 ax.set_xlabel("Training Round (3.6B Pi0.5 Action Expert)")
                 ax.set_ylabel("Mean SDE Path KL (Student || Teacher)")
-                ax.set_title("Real 3.6B Pi0.5 Hard-8: Stable FP32-Master KL Descent", fontweight="bold")
+                ax.set_title("Stage 1: 3.6B Pi0.5 Hard-8 Path KL (5 Methods)", fontweight="bold")
                 ax.grid(alpha=0.3)
-                ax.legend(fontsize=8.0)
+                ax.legend(fontsize=7.6)
+
+            if has_md:
+                ax = axes[ax_idx]
+                with open(md_file, "r", encoding="utf-8") as f:
+                    md = json.load(f)
+                rh = md.get("round_history", [])
+                rds = [h["round"] for h in rh]
+                kl_mw0 = [h["mean_kl_cluster"].get("0", np.nan) for h in rh]
+                kl_mw1 = [h["mean_kl_cluster"].get("1", np.nan) for h in rh]
+                kl_lib = [h["mean_kl_cluster"].get("2", np.nan) for h in rh]
+                kl_tot = [h["loss_kl"] for h in rh]
+                ax.plot(rds, kl_tot, marker="s", linewidth=2.6, color="#d62728", label="Joint Mean Path KL")
+                ax.plot(rds, kl_mw0, marker="o", linewidth=1.8, linestyle="--", color="#1f77b4", label="MetaWorld C0 (4-DoF, 1-Cam)")
+                ax.plot(rds, kl_mw1, marker="o", linewidth=1.8, linestyle="--", color="#ff7f0e", label="MetaWorld C1 (4-DoF, 1-Cam)")
+                ax.plot(rds, kl_lib, marker="^", linewidth=2.0, linestyle="-.", color="#2ca02c", label="LIBERO-10 C2 (7-DoF, 2-Cam)")
+                ax.set_xticks(rds)
+                ax.set_xlabel("Training Round (10.8B Total Params, 14.1 GB VRAM)")
+                ax.set_ylabel("SDE Path KL (Student || Specialist Teacher)")
+                ax.set_title("Cross-Domain 2-Teacher 3.6B Pi0.5 (MW + LIBERO-10)", fontweight="bold")
+                ax.grid(alpha=0.3)
+                ax.legend(fontsize=7.6)
+
             plt.tight_layout()
             plt.savefig(out_dir / "fig5_pi05_validation.png")
             plt.close()
