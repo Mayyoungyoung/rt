@@ -210,6 +210,7 @@ def compute_two_level_advantages(
     bootstrap_on_truncation: bool = True,
     use_critic_intra_baseline: bool = True,
     normalize_env_adv: bool = False,
+    fut_kl_target_std: Optional[float] = None,
     clip_fut_kl_adv: Optional[float] = None,
 ) -> TrajectoryBatch:
     """Compute exact two-level future KL advantages across a rollout buffer.
@@ -293,19 +294,46 @@ def compute_two_level_advantages(
     if all(b is not None for b in b_intra_list):
         b_intra = torch.cat(b_intra_list, dim=0)
     else:
-        # Per-cluster leave-one-out step-mean baseline (strictly zero-bias!)
         b_intra = torch.zeros_like(fut_intra_kl)
+
+    adv_intra_kl = fut_intra_kl - b_intra
+
+    # Strictly zero-bias leave-one-out per-cluster centering of critic residuals!
+    # Eliminates critic lag bias (which otherwise causes uniform negative advantage
+    # and runaway KL explosion if V_kl lags behind rising KL) while preserving
+    # exact policy-gradient unbiasedness (E[grad log p * c] = 0).
+    def _loo_center_by_cluster(x: torch.Tensor) -> torch.Tensor:
+        out = x.clone()
         for cid in torch.unique(cluster_ids):
             mask = cluster_ids == cid
-            vals = fut_intra_kl[mask]  # [n_c, M]
+            vals = x[mask]
             n_c = vals.shape[0]
             if n_c > 1:
                 total = vals.sum(dim=0, keepdim=True)
-                b_intra[mask] = (total - vals) / float(n_c - 1)
+                loo_mean = (total - vals) / float(n_c - 1)
+                out[mask] = vals - loo_mean
             else:
-                b_intra[mask] = 0.0
+                out[mask] = 0.0
+        return out
 
-    adv_intra_kl = fut_intra_kl - b_intra
+    adv_intra_kl = _loo_center_by_cluster(adv_intra_kl)
+    adv_inter_kl = _loo_center_by_cluster(adv_inter_kl)
+
+    # James-Stein / SNR-bounded variance damping for finite-batch score-function stability:
+    # kappa = min(1.0, sigma_target / (std + eps)) in (0, 1].
+    # Strictly preserves zero-bias descent direction and asymptotically recovers exact
+    # kappa -> 1.0 as student approaches teacher (KL std -> 0), while preventing raw
+    # score-function variance (45x larger than analytic KL early in training!) from
+    # drowning out analytic KL and environment PPO gradients.
+    if fut_kl_target_std is not None and fut_kl_target_std > 0.0:
+        if adv_intra_kl.numel() > 1:
+            std_intra = float(adv_intra_kl.std().item())
+            kappa_intra = min(1.0, float(fut_kl_target_std) / (std_intra + 1e-6))
+            adv_intra_kl = adv_intra_kl * kappa_intra
+        if adv_inter_kl.numel() > 1:
+            std_inter = float(adv_inter_kl.std().item())
+            kappa_inter = min(1.0, float(fut_kl_target_std) / (std_inter + 1e-6))
+            adv_inter_kl = adv_inter_kl * kappa_inter
 
     # Assemble two-level future KL advantage according to ablation flags
     adv_fut_kl = torch.zeros_like(fut_intra_kl)

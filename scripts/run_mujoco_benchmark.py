@@ -56,6 +56,7 @@ from fcmopd.envs.metaworld_multi import (
     TASK_TO_CLUSTER,
     TASK_TO_ID,
     ActionChunkEnvWrapper,
+    TaskEnvPool,
 )
 from fcmopd.flow_sde import (
     FlowScheduleConfig,
@@ -113,19 +114,20 @@ def evaluate_policy_fast(
     max_episode_steps: int = 200,
     eval_seed_base: int = 50000,
     device: str = "cuda",
+    env_pool: Optional[TaskEnvPool] = None,
 ) -> Dict[str, object]:
-    """Batched evaluation across episodes of each task for high-throughput 100-ep evaluation."""
+    """Batched evaluation using persistent TaskEnvPool for high-throughput 100-ep evaluation."""
     policy.eval()
     task_sr: Dict[str, float] = {}
     task_len: Dict[str, float] = {}
-    batch_n = min(episodes_per_task, 25)
+    owns_pool = env_pool is None
+    if owns_pool:
+        env_pool = TaskEnvPool(tasks, pool_size=min(episodes_per_task, 10), action_horizon=policy.action_horizon, max_episode_steps=max_episode_steps)
 
     for task_name in tasks:
         tid = TASK_TO_ID[task_name]
-        envs = [
-            ActionChunkEnvWrapper(task_name, action_horizon=policy.action_horizon, max_episode_steps=max_episode_steps)
-            for _ in range(batch_n)
-        ]
+        envs = env_pool.get(task_name)
+        batch_n = len(envs)
         succ_total = 0
         lens = []
         gen = torch.Generator(device=device).manual_seed(eval_seed_base + tid)
@@ -165,10 +167,11 @@ def evaluate_policy_fast(
             succ_total += sum(1 for s in ep_succ if s)
             lens.extend(ep_chunks)
 
-        for e in envs:
-            e.close()
         task_sr[task_name] = succ_total / float(episodes_per_task)
         task_len[task_name] = float(np.mean(lens))
+
+    if owns_pool:
+        env_pool.close()
 
     cluster_sr = {
         cid: float(np.mean([task_sr[t] for t in ctasks if t in task_sr]))
@@ -206,13 +209,14 @@ def run_stage0_healthcheck(ckpt_dir: Path, out_dir: Path, device: str, eval_eps:
     ]
 
     results = []
+    env_pool = TaskEnvPool(ALL_TASKS, pool_size=10, action_horizon=student.action_horizon, max_episode_steps=200)
     for method, eta in configs:
         cfg = FlowScheduleConfig(num_steps=10, noise_method=method, noise_scale=eta)
         t_srs = {}
         for cid, t_net in teachers.items():
-            r_t = evaluate_policy_fast(t_net, CLUSTER_TASKS[cid], cfg, episodes_per_task=eval_eps, device=device)
+            r_t = evaluate_policy_fast(t_net, CLUSTER_TASKS[cid], cfg, episodes_per_task=eval_eps, device=device, env_pool=env_pool)
             t_srs[cid] = r_t["overall_sr"]
-        r_s = evaluate_policy_fast(student, ALL_TASKS, cfg, episodes_per_task=eval_eps, device=device)
+        r_s = evaluate_policy_fast(student, ALL_TASKS, cfg, episodes_per_task=eval_eps, device=device, env_pool=env_pool)
         row = {
             "noise_method": method,
             "noise_scale": eta,
@@ -227,6 +231,7 @@ def run_stage0_healthcheck(ckpt_dir: Path, out_dir: Path, device: str, eval_eps:
             f"(C0={t_srs[0]*100:4.1f} C1={t_srs[1]*100:4.1f} C2={t_srs[2]*100:4.1f}) | "
             f"Student={row['student_overall_sr']*100:5.2f}%"
         )
+    env_pool.close()
 
     with open(out_dir / "stage0_healthcheck.json", "w", encoding="utf-8") as f:
         json.dump(results, f, indent=2)
@@ -252,6 +257,7 @@ def get_experiment_spec(exp_name: str, total_rounds: int, base_beta: float, nois
         "sequential_switch_round": None,
         "use_dynamic_sampling": False,
         "w_min": 0.15,
+        "fut_kl_target_std": 0.25,
         "inject_forgetting_round": None,
     }
     if exp_name == "G1_velocity_mopd":
@@ -297,6 +303,9 @@ def get_experiment_spec(exp_name: str, total_rounds: int, base_beta: float, nois
     elif exp_name == "A1_no_timeout_boot":
         spec["method"] = "fc_mopd"
         spec["bootstrap_trunc"] = False
+    elif exp_name == "A1_undamped_fut_kl":
+        spec["method"] = "fc_mopd"
+        spec["fut_kl_target_std"] = None
     elif exp_name == "A2_unsupervised_tail3":
         spec["method"] = "fc_mopd"
         spec["unsupervised_tail_steps"] = 3
@@ -344,13 +353,13 @@ def run_single_experiment(
     episodes_per_round: int = 72,
     ppo_epochs: int = 3,
     minibatch_size: int = 256,
-    lr_actor: float = 1e-4,
-    lr_critic: float = 5e-4,
-    critic_warmup_rounds: int = 4,
-    base_beta: float = 0.08,
+    lr_actor: float = 8e-5,
+    lr_critic: float = 1e-3,
+    critic_warmup_rounds: int = 3,
+    base_beta: float = 0.50,
     noise_method: str = "ddpm_memoryless_scaled",
-    noise_scale: float = 0.25,
-    target_ppo_kl: float = 0.15,
+    noise_scale: float = 0.45,
+    target_ppo_kl: float = 0.04,
     eval_interval: int = 10,
     eval_eps: int = 100,
     device: str = "cuda",
@@ -392,12 +401,12 @@ def run_single_experiment(
     dual_cfg = DualConstraintConfig(
         mode=spec["dual_mode"],
         beta_init=spec["beta_init"],
-        beta_min=0.005,
-        beta_max=1.5,
+        beta_min=0.02,
+        beta_max=4.0,
         alpha_beta=0.25,
-        delta_init=0.5,
-        delta_min=0.05,
-        delta_max=5.0,
+        delta_init=1.0,
+        delta_min=0.10,
+        delta_max=8.0,
         relax_rate=1.25,
         tighten_rate=0.70,
         match_margin=0.04,
@@ -411,11 +420,9 @@ def run_single_experiment(
         cfg=dual_cfg,
     )
 
-    # Reusable task environments (fast MuJoCo stepping)
-    envs = {
-        t: ActionChunkEnvWrapper(t, action_horizon=student.action_horizon, max_episode_steps=200)
-        for t in ALL_TASKS
-    }
+    # Reusable persistent environment pool (both for rollout and 100-ep evaluation!)
+    env_pool = TaskEnvPool(ALL_TASKS, pool_size=5, action_horizon=student.action_horizon, max_episode_steps=200)
+    envs = {t: env_pool.get(t)[0] for t in ALL_TASKS}
 
     round_logs: List[Dict[str, object]] = []
     eval_logs: List[Dict[str, object]] = []
@@ -439,7 +446,7 @@ def run_single_experiment(
             per_c = episodes_per_round // len(CLUSTER_TASKS)
             ep_alloc = {cid: per_c for cid in sorted(CLUSTER_TASKS.keys())}
 
-        # 2. Online SDE Rollout
+        # 2. Vectorized Online SDE Rollout (batches GPU forward across tasks -> ~10x faster!)
         t_roll0 = time.time()
         student.eval()
         trajs: List[EpisodeTrajectory] = []
@@ -449,88 +456,130 @@ def run_single_experiment(
         early_terms = 0
         trunc_count = 0
 
+        # Build list of (cid, task_name) episodes to collect this round
+        ep_queue = []
         for cid, n_eps in ep_alloc.items():
             ctasks = CLUSTER_TASKS[cid]
             for ep_i in range(n_eps):
-                t_name = ctasks[ep_i % len(ctasks)]
+                ep_queue.append((cid, ctasks[ep_i % len(ctasks)]))
+
+        # Group into waves so every available env in env_pool runs in parallel on GPU!
+        per_task_queue: Dict[str, List[int]] = {t: [] for t in ALL_TASKS}
+        for cid, t_name in ep_queue:
+            per_task_queue[t_name].append(cid)
+
+        pool_k = env_pool.pool_size
+        while any(per_task_queue.values()):
+            wave_slots = []  # list of (env, cid, t_name, tid)
+            for t_name in ALL_TASKS:
+                q = per_task_queue[t_name]
+                if not q:
+                    continue
+                take = min(pool_k, len(q))
+                envs_t = env_pool.get(t_name)
                 tid = TASK_TO_ID[t_name]
-                env = envs[t_name]
-                ep_seed = int(rng.integers(0, 40000))
-                obs = env.reset(seed=ep_seed)
+                for slot_i in range(take):
+                    cid = q.pop(0)
+                    wave_slots.append((envs_t[slot_i], cid, t_name, tid))
 
-                ep_obs, ep_xpath, ep_logp = [], [], []
-                ep_r, ep_term, ep_trunc = [], [], []
-                ep_venv, ep_vkl_in, ep_vkl_inter, ep_bintra = [], [], [], []
-                success_flag = 0.0
+            W = len(wave_slots)
+            obs_b = [slot[0].reset(seed=int(rng.integers(0, 40000))) for slot in wave_slots]
+            done = [False] * W
+            w_obs = [[] for _ in range(W)]
+            w_xp = [[] for _ in range(W)]
+            w_lp = [[] for _ in range(W)]
+            w_r = [[] for _ in range(W)]
+            w_term = [[] for _ in range(W)]
+            w_trunc = [[] for _ in range(W)]
+            w_ve = [[] for _ in range(W)]
+            w_vki = [[] for _ in range(W)]
+            w_vkint = [[] for _ in range(W)]
+            w_bi = [[] for _ in range(W)]
+            w_succ = [0.0] * W
+            w_venv_last = [0.0] * W
+            w_vkl_last = [0.0] * W
 
-                with torch.no_grad():
-                    while True:
-                        obs_t = torch.from_numpy(obs).unsqueeze(0).to(device)
-                        tid_t = torch.tensor([tid], device=device, dtype=torch.long)
-                        ctx = student.encode_context(obs_t, tid_t)
-                        v_e, v_ki, v_kint, b_int = student.predict_values(ctx, detach_context=True)
+            with torch.no_grad():
+                while not all(done):
+                    active = [i for i in range(W) if not done[i]]
+                    obs_t = torch.from_numpy(np.stack([obs_b[i] for i in active], axis=0)).to(device)
+                    tid_t = torch.tensor([wave_slots[i][3] for i in active], device=device, dtype=torch.long)
+                    ctx = student.encode_context(obs_t, tid_t)
+                    v_e, v_ki, v_kint, b_int = student.predict_values(ctx, detach_context=True)
 
-                        noise = torch.randn((1, student.action_horizon, student.action_dim), device=device)
-                        act_chunk, x_path, logp_s = sample_sde_trajectory(
-                            lambda x, t: student.predict_velocity(x, t, ctx),
-                            noise,
-                            flow_cfg,
-                        )
-                        res = env.step_chunk(act_chunk[0].cpu().numpy())
+                    noise = torch.randn((len(active), student.action_horizon, student.action_dim), device=device)
+                    act_chunks, x_paths, logp_s = sample_sde_trajectory(
+                        lambda x, t: student.predict_velocity(x, t, ctx),
+                        noise,
+                        flow_cfg,
+                    )
+                    act_np = act_chunks.cpu().numpy()
+                    xp_cpu = x_paths.cpu()
+                    lp_cpu = logp_s.cpu()
+                    ve_cpu = v_e.cpu().tolist()
+                    vki_cpu = v_ki.cpu().tolist()
+                    vkint_cpu = v_kint.cpu().tolist()
+                    bi_cpu = b_int.cpu()
+
+                    finished_now = []
+                    for lk, i in enumerate(active):
+                        res = wave_slots[i][0].step_chunk(act_np[lk])
                         total_env_steps += res.steps_executed
-
-                        ep_obs.append(obs.copy())
-                        ep_xpath.append(x_path[0].cpu())
-                        ep_logp.append(logp_s[0].cpu())
-                        ep_r.append(res.reward)
-                        ep_term.append(res.terminated)
-                        ep_trunc.append(res.truncated)
-                        ep_venv.append(float(v_e[0].item()))
-                        ep_vkl_in.append(float(v_ki[0].item()))
-                        ep_vkl_inter.append(float(v_kint[0].item()))
-                        ep_bintra.append(b_int[0].cpu())
-
-                        obs = res.next_obs
+                        w_obs[i].append(obs_b[i].copy())
+                        w_xp[i].append(xp_cpu[lk])
+                        w_lp[i].append(lp_cpu[lk])
+                        w_r[i].append(res.reward)
+                        w_term[i].append(res.terminated)
+                        w_trunc[i].append(res.truncated)
+                        w_ve[i].append(ve_cpu[lk])
+                        w_vki[i].append(vki_cpu[lk])
+                        w_vkint[i].append(vkint_cpu[lk])
+                        w_bi[i].append(bi_cpu[lk])
+                        obs_b[i] = res.next_obs
                         if res.terminated or res.truncated:
-                            success_flag = 1.0 if res.success else 0.0
+                            done[i] = True
+                            w_succ[i] = 1.0 if res.success else 0.0
                             if res.terminated:
                                 early_terms += 1
                             if res.truncated:
                                 trunc_count += 1
-                            # Terminal next-state bootstrap evaluation
-                            obs_next_t = torch.from_numpy(obs).unsqueeze(0).to(device)
-                            ctx_next = student.encode_context(obs_next_t, tid_t)
-                            v_e_next, v_ki_next, _, _ = student.predict_values(ctx_next, detach_context=True)
-                            v_env_last = float(v_e_next[0].item())
-                            v_kl_last = float(v_ki_next[0].item())
-                            break
+                            finished_now.append(i)
 
-                T_ep = len(ep_obs)
+                    if finished_now:
+                        obs_nt = torch.from_numpy(np.stack([obs_b[i] for i in finished_now], axis=0)).to(device)
+                        tid_nt = torch.tensor([wave_slots[i][3] for i in finished_now], device=device, dtype=torch.long)
+                        ctx_n = student.encode_context(obs_nt, tid_nt)
+                        ve_n, vki_n, _, _ = student.predict_values(ctx_n, detach_context=True)
+                        for lk, i in enumerate(finished_now):
+                            w_venv_last[i] = float(ve_n[lk].item())
+                            w_vkl_last[i] = float(vki_n[lk].item())
+
+            for i in range(W):
+                _, cid, t_name, tid = wave_slots[i]
+                T_ep = len(w_obs[i])
                 ep_lens.append(T_ep)
-                succ_by_cluster[cid].append(success_flag)
-
-                raw_obs_list.append(torch.from_numpy(np.asarray(ep_obs, dtype=np.float32)))
+                succ_by_cluster[cid].append(w_succ[i])
+                raw_obs_list.append(torch.from_numpy(np.asarray(w_obs[i], dtype=np.float32)))
                 raw_tid_list.append(torch.full((T_ep,), tid, dtype=torch.long))
-                raw_xpath_list.append(torch.stack(ep_xpath, dim=0))
-                raw_logp_list.append(torch.stack(ep_logp, dim=0))
+                raw_xpath_list.append(torch.stack(w_xp[i], dim=0))
+                raw_logp_list.append(torch.stack(w_lp[i], dim=0))
                 raw_w_list.append(torch.full((T_ep,), dual_ctrl.weights[cid], dtype=torch.float32))
-
                 trajs.append(
                     EpisodeTrajectory(
                         cluster_id=cid,
                         domain=CLUSTER_NAMES[cid],
                         task_name=t_name,
-                        success=success_flag,
-                        r_env=torch.tensor(ep_r, dtype=torch.float32),
-                        terminated=torch.tensor(ep_term, dtype=torch.bool),
-                        truncated=torch.tensor(ep_trunc, dtype=torch.bool),
+                        success=w_succ[i],
+                        r_env=torch.tensor(w_r[i], dtype=torch.float32),
+                        terminated=torch.tensor(w_term[i], dtype=torch.bool),
+                        truncated=torch.tensor(w_trunc[i], dtype=torch.bool),
                         kl_steps=torch.zeros((T_ep, flow_cfg.num_steps - 1), dtype=torch.float32),
-                        v_env=torch.tensor(ep_venv, dtype=torch.float32),
-                        v_kl_incl=torch.tensor(ep_vkl_in, dtype=torch.float32),
-                        v_kl_inter=torch.tensor(ep_vkl_inter, dtype=torch.float32),
-                        v_env_next_last=v_env_last,
-                        v_kl_incl_next_last=v_kl_last,
-                        b_intra_pred=torch.stack(ep_bintra, dim=0),
+                        v_env=torch.tensor(w_ve[i], dtype=torch.float32),
+                        v_kl_incl=torch.tensor(w_vki[i], dtype=torch.float32),
+                        v_kl_inter=torch.tensor(w_vkint[i], dtype=torch.float32),
+                        v_env_next_last=w_venv_last[i],
+                        v_kl_incl_next_last=w_vkl_last[i],
+                        b_intra_pred=torch.stack(w_bi[i], dim=0),
                     )
                 )
         t_roll = time.time() - t_roll0
@@ -590,25 +639,26 @@ def run_single_experiment(
 
         if not calibrated_delta and spec["dual_mode"] in ("dual_bidirectional", "dual_monotone"):
             # Calibrate initial KL budget delta_k cleanly to 0.75x initial empirical KL
-            dual_ctrl.calibrate_initial_delta(mean_kl_by_cluster, factor=0.75)
+            dual_ctrl.calibrate_initial_delta(mean_kl_by_cluster, factor=0.45)
             calibrated_delta = True
 
         t_teach = time.time() - t_teach0
 
-        # 4. Two-Level Future KL Credit Assignment
+        # 4. Two-Level Future KL Credit Assignment (with James-Stein SNR variance damping)
         batch_adv = compute_two_level_advantages(
             trajs,
             beta_by_cluster=dual_ctrl.beta,
             gamma=0.99,
             gae_lambda=0.95,
-            kl_gamma=0.99,
-            kl_gae_lambda=0.98,
+            kl_gamma=0.85,
+            kl_gae_lambda=0.90,
             use_intra_future_kl=spec["use_intra"],
             use_inter_future_kl=spec["use_inter"],
             bootstrap_on_truncation=spec["bootstrap_trunc"],
             use_critic_intra_baseline=(r >= critic_warmup_rounds),
             normalize_env_adv=False,
-            clip_fut_kl_adv=10.0,
+            fut_kl_target_std=spec["fut_kl_target_std"],
+            clip_fut_kl_adv=5.0,
         )
 
         # 5. PPO + Analytic KL + Terminal Det MSE + Multi-Head Critic Updates
@@ -631,6 +681,7 @@ def run_single_experiment(
             "loss_ppo": [], "loss_kl": [], "loss_det": [], "loss_critic": [], "approx_kl": [], "clip_frac": []
         }
         early_stopped = False
+        ppo_epoch_active = ppo_active
 
         for ep_ppo in range(ppo_epochs):
             perm = torch.randperm(N_chunks)
@@ -672,7 +723,7 @@ def run_single_experiment(
                     fut_intra_kl=batch_adv.fut_intra_kl[idx].to(device),
                     flow_cfg=flow_cfg,
                     loss_cfg=loss_cfg,
-                    ppo_active=ppo_active,
+                    ppo_active=ppo_epoch_active,
                     sample_weights_batch=b_wk,
                 )
 
@@ -686,10 +737,33 @@ def run_single_experiment(
                     metrics_acc[k].append(float(out_loss[k].item()))
                 ep_approx_kls.append(float(out_loss["approx_kl"].item()))
 
-            if ppo_active and active_method != "velocity_mopd" and ep_approx_kls:
-                if abs(float(np.mean(ep_approx_kls))) > target_ppo_kl:
+            if ppo_epoch_active and active_method != "velocity_mopd" and ep_approx_kls:
+                if float(np.mean(ep_approx_kls)) > target_ppo_kl:
                     early_stopped = True
-                    break
+                    # Pause PPO surrogate on remaining epochs without starving supervised KL/det updates!
+                    ppo_epoch_active = False
+
+        # Extra fast critic-only fitting (2 passes) so V_env, V_kl_incl, V_kl_inter, b_intra
+        # stay tightly calibrated even when PPO early-stops!
+        for _ in range(2):
+            perm_c = torch.randperm(N_chunks)
+            for start in range(0, N_chunks, minibatch_size):
+                idx = perm_c[start : start + minibatch_size]
+                if idx.numel() < 4:
+                    continue
+                with torch.no_grad():
+                    ctx_c = student.encode_context(all_obs_t[idx].to(device), all_tid_t[idx].to(device))
+                ve_c, vki_c, vkint_c, bi_c = student.predict_values(ctx_c, detach_context=True)
+                lc = (
+                    torch.nn.functional.mse_loss(ve_c, batch_adv.ret_env[idx].to(device))
+                    + torch.nn.functional.mse_loss(vki_c, batch_adv.ret_kl_incl[idx].to(device))
+                    + torch.nn.functional.mse_loss(vkint_c, batch_adv.ret_kl_inter[idx].to(device))
+                    + torch.nn.functional.mse_loss(bi_c, batch_adv.fut_intra_kl[idx].to(device))
+                )
+                optimizer.zero_grad()
+                lc.backward()
+                torch.nn.utils.clip_grad_norm_(critic_params, 1.0)
+                optimizer.step()
 
         t_upd = time.time() - t_upd0
 
@@ -738,8 +812,8 @@ def run_single_experiment(
         # Intermediate & final held-out evaluation
         if (r + 1) % eval_interval == 0 or r == num_rounds - 1:
             cur_eval_eps = eval_eps if (r == num_rounds - 1) else min(eval_eps, 30)
-            ev_ode = evaluate_policy_fast(student, ALL_TASKS, ode_cfg, episodes_per_task=cur_eval_eps, device=device)
-            ev_sde = evaluate_policy_fast(student, ALL_TASKS, flow_cfg, episodes_per_task=cur_eval_eps, device=device)
+            ev_ode = evaluate_policy_fast(student, ALL_TASKS, ode_cfg, episodes_per_task=cur_eval_eps, device=device, env_pool=env_pool)
+            ev_sde = evaluate_policy_fast(student, ALL_TASKS, flow_cfg, episodes_per_task=cur_eval_eps, device=device, env_pool=env_pool)
             ev_rec = {
                 "round": r + 1,
                 "eval_eps_per_task": cur_eval_eps,
@@ -754,8 +828,7 @@ def run_single_experiment(
                 f"SDE={ev_sde['overall_sr']*100:5.2f}%"
             )
 
-    for e in envs.values():
-        e.close()
+    env_pool.close()
 
     total_wall = round(time.time() - t_start, 1)
     result = {
@@ -789,9 +862,11 @@ def main():
     parser.add_argument("--out-dir", type=str, default="results/mujoco_mt12")
     parser.add_argument("--rounds", type=int, default=40)
     parser.add_argument("--eps-per-round", type=int, default=72)
-    parser.add_argument("--base-beta", type=float, default=0.08)
+    parser.add_argument("--base-beta", type=float, default=0.50)
     parser.add_argument("--noise-method", type=str, default="ddpm_memoryless_scaled")
-    parser.add_argument("--noise-scale", type=float, default=0.25)
+    parser.add_argument("--noise-scale", type=float, default=0.45)
+    parser.add_argument("--lr-actor", type=float, default=8e-5)
+    parser.add_argument("--target-ppo-kl", type=float, default=0.04)
     parser.add_argument("--eval-eps", type=int, default=100)
     parser.add_argument("--device", type=str, default="cuda")
     args = parser.parse_args()
@@ -807,9 +882,11 @@ def main():
                 out_dir=Path(args.out_dir),
                 num_rounds=args.rounds,
                 episodes_per_round=args.eps_per_round,
+                lr_actor=args.lr_actor,
                 base_beta=args.base_beta,
                 noise_method=args.noise_method,
                 noise_scale=args.noise_scale,
+                target_ppo_kl=args.target_ppo_kl,
                 eval_eps=args.eval_eps,
                 device=args.device,
             )

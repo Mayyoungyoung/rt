@@ -180,10 +180,56 @@ class Pi05MultiHeadCritic(nn.Module):
 
 
 def _import_rlinf_pi0(rlinf_root: str | Path):
-    """Import RLinf's vendored pure-PyTorch Pi0 modules cleanly."""
-    rlinf_str = str(rlinf_root)
+    """Import RLinf's vendored pure-PyTorch Pi0 modules cleanly without full RLinf framework deps."""
+    import logging
+    import types
+
+    root_p = Path(rlinf_root)
+    rlinf_str = str(root_p)
     if rlinf_str not in sys.path:
         sys.path.insert(0, rlinf_str)
+
+    # Register namespace-package shims for parent packages so importing
+    # rlinf.models.embodiment.openpi.pi0 does not pull in ray/megatron/robotics/scheduler.
+    for pkg_name, rel_dir in [
+        ("rlinf", "rlinf"),
+        ("rlinf.models", "rlinf/models"),
+        ("rlinf.models.embodiment", "rlinf/models/embodiment"),
+        ("rlinf.models.embodiment.openpi", "rlinf/models/embodiment/openpi"),
+        ("rlinf.utils", "rlinf/utils"),
+        ("rlinf.utils.ckpt_convertor", "rlinf/utils/ckpt_convertor"),
+        ("rlinf.utils.ckpt_convertor.openpi", "rlinf/utils/ckpt_convertor/openpi"),
+    ]:
+        if pkg_name not in sys.modules:
+            mod = types.ModuleType(pkg_name)
+            mod.__path__ = [str(root_p / rel_dir)]
+            sys.modules[pkg_name] = mod
+
+    if "rlinf.utils.logging" not in sys.modules:
+        log_mod = types.ModuleType("rlinf.utils.logging")
+        log_mod.get_logger = lambda name="rlinf": logging.getLogger(name)
+        sys.modules["rlinf.utils.logging"] = log_mod
+
+    if "rlinf.scheduler" not in sys.modules:
+        sched_mod = types.ModuleType("rlinf.scheduler")
+
+        class _AcceleratorType:
+            NV_GPU = "NV_GPU"
+            NPU = "NPU"
+            AMD_GPU = "AMD_GPU"
+            CPU = "CPU"
+
+        class _Worker:
+            accelerator_type = _AcceleratorType.NV_GPU
+
+            @staticmethod
+            def get_accelerator_type():
+                return _AcceleratorType.NV_GPU if torch.cuda.is_available() else _AcceleratorType.CPU
+
+        sched_mod.AcceleratorType = _AcceleratorType
+        sched_mod.Worker = _Worker
+        sys.modules["rlinf.scheduler"] = sched_mod
+
     from rlinf.models.embodiment.openpi.pi0 import Pi0
     from rlinf.models.embodiment.openpi.pi0_config import Pi0Config
     from rlinf.models.embodiment.openpi.modules.model import Observation, preprocess_observation
@@ -235,7 +281,10 @@ class Pi05FlowVLA(nn.Module):
         )
         self.pi0 = Pi0(cfg, num_steps=num_sde_steps + 1, action_chunk=action_horizon)
         if dtype == "bfloat16":
-            self.pi0.to(torch.bfloat16)
+            # OpenPI parity: VLM + Action Expert transformers run in bfloat16 while
+            # action/time linear projections remain fp32 for flow velocity precision.
+            self.pi0.llm.to(torch.bfloat16)
+            self.pi0.img.to(torch.bfloat16)
 
         self.critic = Pi05MultiHeadCritic(in_dim=2048, num_sde_steps=num_sde_steps) if add_critic else None
 
@@ -352,7 +401,7 @@ class Pi05FlowVLA(nn.Module):
         return prefix_out, prefix_mask, kv_cache, pooled
 
     def predict_velocity(self, obs, x_t: torch.Tensor, t_batch: torch.Tensor, kv_cache, prefix_mask) -> torch.Tensor:
-        suffix_act = self.pi0.run_suffix(obs, x_t, t_batch.to(torch.float32), kv_cache, prefix_mask)
+        suffix_act = self.pi0.run_suffix(obs, x_t.to(torch.float32), t_batch.to(torch.float32), kv_cache, prefix_mask)
         return self.pi0.velocity_from_suffix(suffix_act).to(torch.float32)
 
     @torch.no_grad()

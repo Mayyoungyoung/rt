@@ -98,7 +98,8 @@ def compute_fcmopd_loss(
         -loss_cfg.log_ratio_clip, loss_cfg.log_ratio_clip
     )  # [B, M]
     ratio = torch.exp(log_ratio)
-    approx_kl = (logp_old_steps.detach() - logp_new_steps).mean()
+    # Non-negative Schulman k3 KL estimator: E[(r - 1) - log r] >= 0 strictly!
+    approx_kl = ((ratio - 1.0) - log_ratio).mean()
     clip_frac = ((ratio - 1.0).abs() > loss_cfg.ppo_clip_eps).float().mean()
 
     if loss_cfg.method == "velocity_mopd" or not ppo_active:

@@ -199,13 +199,26 @@ class ClusterDualController:
                 lcb = tr.lcb(cfg.ci_z)
                 ucb = tr.ucb(cfg.ci_z)
 
-                # Check regression (forgetting) vs matching teacher
+                # Teacher-dominance-aware posterior bidirectional control:
+                #   1. Only tighten toward teacher k if smoothed posterior UCB genuinely
+                #      regresses below peak AND teacher k is actually strong enough to rescue
+                #      the student (sr_t >= tr.mean - 0.03); never drag a student back down
+                #      to a weaker sub-optimal teacher!
+                #   2. Relax budget delta_k (letting beta_k -> beta_min) once posterior
+                #      matches/exceeds teacher k so online RL can leap beyond teacher k.
+                #   3. While student still lags behind teacher k (tr.mean < sr_t - margin),
+                #      keep delta_k tight (contract slowly toward delta_min) so teacher
+                #      distillation remains strong until student catches up.
+                teacher_can_help = sr_t >= (tr.mean - 0.03)
                 regressed = (
                     cfg.mode == "dual_bidirectional"
+                    and teacher_can_help
                     and tr.peak_mean > 0.15
-                    and (ucb < tr.peak_mean - cfg.regress_drop or tr.last_round_sr < tr.peak_mean - 1.5 * cfg.regress_drop)
+                    and tr.total_episodes >= 16
+                    and (ucb < tr.peak_mean - cfg.regress_drop)
                 )
-                matched = lcb >= (sr_t - cfg.match_margin)
+                matched = (tr.mean >= sr_t - 0.02) and (lcb >= sr_t - cfg.match_margin - 0.06)
+                lagging = tr.mean < (sr_t - cfg.match_margin)
 
                 if regressed:
                     self.delta[k] = max(cfg.delta_min, self.delta[k] * cfg.tighten_rate)
@@ -213,6 +226,10 @@ class ClusterDualController:
                 elif matched:
                     self.delta[k] = min(cfg.delta_max, self.delta[k] * cfg.relax_rate)
                     events[k] = "relax_matched"
+                elif lagging:
+                    # Keep budget gently anchored tight while still catching up to strong teacher
+                    self.delta[k] = max(cfg.delta_min, self.delta[k] * 0.95)
+                    events[k] = "hold_lagging"
                 else:
                     events[k] = "hold"
 
@@ -223,9 +240,12 @@ class ClusterDualController:
                 rel_viol = max(-2.0, min(2.0, rel_viol))
 
                 log_beta = math.log(max(self.beta[k], 1e-8)) + cfg.alpha_beta * rel_viol
-                # If regressing, enforce immediate upward nudge even if kl_k ~ delta_k
+                # If genuinely regressing below a stronger teacher, enforce immediate upward recovery
                 if regressed and rel_viol <= 0.0:
-                    log_beta += 0.5 * cfg.alpha_beta
+                    log_beta += 0.6 * cfg.alpha_beta
+                # If clearly surpassing a weak teacher, allow smooth downward release
+                if matched and tr.mean > sr_t + 0.02 and rel_viol >= 0.0:
+                    log_beta -= 0.4 * cfg.alpha_beta
                 log_beta = max(math.log(cfg.beta_min), min(math.log(cfg.beta_max), log_beta))
                 new_beta = math.exp(log_beta)
 

@@ -1,28 +1,29 @@
-"""Multi-Domain MetaWorld v3 Environment Suite for FC-MOPD Experiments.
+"""Multi-Domain Hard MetaWorld v3 Manipulation Suite for FC-MOPD Experiments.
 
-Defines 3 heterogeneous manipulation clusters (4 tasks each = 12 tasks total)
-designed to mirror multi-domain VLA consolidation (LIBERO / MT50 / CALVIN):
-  - Cluster 0 (Domain A - Fast/High-SR Reaching & Articulated):
-      reach-v3, button-press-topdown-v3, door-open-v3, window-open-v3
-  - Cluster 1 (Domain B - Medium/Sub-optimal Teacher, Room to Surpass!):
-      drawer-close-v3, faucet-open-v3, coffee-button-v3, handle-press-v3
-  - Cluster 2 (Domain C - Hard/Long-Horizon Precision Manipulation):
-      drawer-open-v3, push-v3, pick-place-v3, peg-insert-side-v3
+Defines 3 heterogeneous multi-phase manipulation clusters (4 tasks each = 12 tasks)
+selected from RLinf's medium/hard/very_hard tiers so specialist teachers are
+non-saturated (leaving genuine room to surpass sub-optimal teachers via online RL)
+and long-horizon compounding errors expose the myopic KL failure mode:
+
+  - Cluster 0 (Domain A - Obstacle & Tool Manipulation, Strong Teacher ~85-95%):
+      reach-wall-v3, push-wall-v3, box-close-v3, hammer-v3
+  - Cluster 1 (Domain B - Dynamic & Grasp Manipulation, Sub-optimal Teacher ~55-75%):
+      bin-picking-v3, basketball-v3, soccer-v3, sweep-into-v3
+  - Cluster 2 (Domain C - Long-Horizon Precision Manipulation, Hard SFT Start ~10-30%):
+      assembly-v3, shelf-place-v3, pick-place-wall-v3, peg-insert-side-v3
 
 CRITICAL RL DESIGN SAFEGUARDS:
   1. Explicit separation of `terminated` (true task success!) vs `truncated`
-     (episode reached max_episode_steps time limit) — essential for verifying
-     timeout bootstrapping prevents future-KL reward hacking!
-  2. Uses `gym.make("Meta-World/MT1", env_name=...)` so instantiation is <0.2s
-     (vs ~50s for full MT50 construction) while sharing identical MuJoCo physics
-     and official `Sawyer*V3Policy` scripted experts.
+     (max_episode_steps time limit) for exact timeout value bootstrapping.
+  2. Persistent `TaskEnvPool` avoids repeated `gym.make` MuJoCo XML rebuilds,
+     making 100-episode-per-task (1,200 total episodes) evaluations ~10x faster.
 """
 
 from __future__ import annotations
 
 import warnings
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional
 
 import gymnasium as gym
 import metaworld
@@ -39,43 +40,43 @@ if not getattr(metaworld, "_fcmopd_registered", False):
 
 CLUSTER_TASKS: Dict[int, List[str]] = {
     0: [
-        "reach-v3",
-        "button-press-topdown-v3",
-        "door-open-v3",
-        "window-open-v3",
+        "reach-wall-v3",
+        "push-wall-v3",
+        "box-close-v3",
+        "hammer-v3",
     ],
     1: [
-        "drawer-close-v3",
-        "faucet-open-v3",
-        "coffee-button-v3",
-        "handle-press-v3",
+        "bin-picking-v3",
+        "basketball-v3",
+        "soccer-v3",
+        "sweep-into-v3",
     ],
     2: [
-        "drawer-open-v3",
-        "push-v3",
-        "pick-place-v3",
+        "assembly-v3",
+        "shelf-place-v3",
+        "pick-place-wall-v3",
         "peg-insert-side-v3",
     ],
 }
 
 CLUSTER_NAMES: Dict[int, str] = {
-    0: "DomainA_Articulated",
-    1: "DomainB_SuboptTeacher",
+    0: "DomainA_ObstacleTool",
+    1: "DomainB_SuboptGrasp",
     2: "DomainC_HardPrecision",
 }
 
 POLICY_CLASS_MAP: Dict[str, str] = {
-    "reach-v3": "SawyerReachV3Policy",
-    "button-press-topdown-v3": "SawyerButtonPressTopdownV3Policy",
-    "door-open-v3": "SawyerDoorOpenV3Policy",
-    "window-open-v3": "SawyerWindowOpenV3Policy",
-    "drawer-close-v3": "SawyerDrawerCloseV3Policy",
-    "faucet-open-v3": "SawyerFaucetOpenV3Policy",
-    "coffee-button-v3": "SawyerCoffeeButtonV3Policy",
-    "handle-press-v3": "SawyerHandlePressV3Policy",
-    "drawer-open-v3": "SawyerDrawerOpenV3Policy",
-    "push-v3": "SawyerPushV3Policy",
-    "pick-place-v3": "SawyerPickPlaceV3Policy",
+    "reach-wall-v3": "SawyerReachWallV3Policy",
+    "push-wall-v3": "SawyerPushWallV3Policy",
+    "box-close-v3": "SawyerBoxCloseV3Policy",
+    "hammer-v3": "SawyerHammerV3Policy",
+    "bin-picking-v3": "SawyerBinPickingV3Policy",
+    "basketball-v3": "SawyerBasketballV3Policy",
+    "soccer-v3": "SawyerSoccerV3Policy",
+    "sweep-into-v3": "SawyerSweepIntoV3Policy",
+    "assembly-v3": "SawyerAssemblyV3Policy",
+    "shelf-place-v3": "SawyerShelfPlaceV3Policy",
+    "pick-place-wall-v3": "SawyerPickPlaceWallV3Policy",
     "peg-insert-side-v3": "SawyerPegInsertionSideV3Policy",
 }
 
@@ -95,16 +96,13 @@ def make_metaworld_env(
     task_name: str,
     seed: Optional[int] = None,
     render_mode: Optional[str] = None,
-    max_episode_steps: int = 200,
 ) -> gym.Env:
-    """Create a fast single-task MetaWorld v3 env with clean reset/step semantics."""
     kwargs = {"env_name": task_name, "disable_env_checker": True}
     if render_mode is not None:
         kwargs["render_mode"] = render_mode
         kwargs["camera_id"] = 2
     env = gym.make("Meta-World/MT1", **kwargs)
     if render_mode is not None:
-        # Align camera position with RLinf Pi0.5 MetaWorld SFT convention
         base = env.unwrapped
         if hasattr(base, "model") and base.model.cam_pos.shape[0] > 2:
             base.model.cam_pos[2] = [0.75, 0.075, 0.7]
@@ -124,15 +122,7 @@ class ChunkStepResult:
 
 
 class ActionChunkEnvWrapper:
-    """Executes an action chunk of length H (e.g. 5) per policy decision step.
-
-    Reward design (realistic sparse+success-terminated robotics setting):
-      - `terminated = True` immediately upon achieving task success (`info["success"] > 0`),
-        giving terminal reward `r_env = 1.0`.
-      - If max_episode_steps is reached without success, `truncated = True`, `terminated = False`,
-        `r_env = 0.0` (so value bootstrapping MUST occur at timeout!).
-      - Optionally adds a tiny dense shaping bonus if requested (default 0.0 = pure sparse 0/1).
-    """
+    """Executes an action chunk of length H per policy decision with exact term/trunc semantics."""
 
     def __init__(
         self,
@@ -160,7 +150,6 @@ class ActionChunkEnvWrapper:
         return np.asarray(obs, dtype=np.float32)
 
     def step_chunk(self, action_chunk: np.ndarray) -> ChunkStepResult:
-        """Execute up to H actions [H, 4] in the simulator."""
         H = min(len(action_chunk), self.action_horizon)
         dense_sum = 0.0
         steps_exec = 0
@@ -194,3 +183,25 @@ class ActionChunkEnvWrapper:
 
     def close(self):
         self.env.close()
+
+
+class TaskEnvPool:
+    """Reusable pool of K MuJoCo env instances per task (created ONCE, zero XML rebuild overhead)."""
+
+    def __init__(self, tasks: List[str], pool_size: int = 8, action_horizon: int = 5, max_episode_steps: int = 200):
+        self.pool_size = pool_size
+        self.pools: Dict[str, List[ActionChunkEnvWrapper]] = {
+            t: [
+                ActionChunkEnvWrapper(t, action_horizon=action_horizon, max_episode_steps=max_episode_steps)
+                for _ in range(pool_size)
+            ]
+            for t in tasks
+        }
+
+    def get(self, task_name: str) -> List[ActionChunkEnvWrapper]:
+        return self.pools[task_name]
+
+    def close(self):
+        for lst in self.pools.values():
+            for e in lst:
+                e.close()

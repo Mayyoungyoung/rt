@@ -37,6 +37,7 @@ from fcmopd.envs.metaworld_multi import (
     TASK_TO_CLUSTER,
     TASK_TO_ID,
     ActionChunkEnvWrapper,
+    TaskEnvPool,
     get_scripted_policy,
 )
 from fcmopd.flow_sde import FlowScheduleConfig, sample_sde_trajectory
@@ -162,19 +163,20 @@ def evaluate_policy(
     max_episode_steps: int = 200,
     eval_seed_base: int = 50000,
     device: str = "cuda",
+    env_pool: TaskEnvPool | None = None,
 ) -> Dict[str, object]:
-    """Batched evaluation across fixed held-out seeds for high throughput."""
+    """Fast batched evaluation using persistent TaskEnvPool (zero repeated XML builds)."""
     policy.eval()
     task_sr: Dict[str, float] = {}
     task_len: Dict[str, float] = {}
-    batch_n = min(episodes_per_task, 25)
+    owns_pool = env_pool is None
+    if owns_pool:
+        env_pool = TaskEnvPool(tasks, pool_size=min(episodes_per_task, 10), action_horizon=policy.action_horizon, max_episode_steps=max_episode_steps)
 
     for task_name in tasks:
         tid = TASK_TO_ID[task_name]
-        envs = [
-            ActionChunkEnvWrapper(task_name, action_horizon=policy.action_horizon, max_episode_steps=max_episode_steps)
-            for _ in range(batch_n)
-        ]
+        envs = env_pool.get(task_name)
+        batch_n = len(envs)
         succ = 0
         lens = []
         gen = torch.Generator(device=device).manual_seed(eval_seed_base + tid)
@@ -208,10 +210,11 @@ def evaluate_policy(
             succ += sum(1 for s in ep_succ if s)
             lens.extend(ep_chunks)
 
-        for e in envs:
-            e.close()
         task_sr[task_name] = succ / float(episodes_per_task)
         task_len[task_name] = float(np.mean(lens))
+
+    if owns_pool:
+        env_pool.close()
 
     cluster_sr: Dict[int, float] = {}
     for cid, ctasks in CLUSTER_TASKS.items():
@@ -239,13 +242,13 @@ def main():
     t0 = time.time()
 
     # 1. Collect per-cluster demos with realistic heterogeneous teacher quality:
-    #    Cluster 0: strong teacher (30 clean demos/task)
-    #    Cluster 1: sub-optimal teacher (12 noisier demos/task -> ~60-78% SR -> room to surpass!)
-    #    Cluster 2: solid teacher on hard precision tasks (35 demos/task)
-    print("=== Collecting specialist demonstrations ===")
-    d0 = collect_expert_demos(CLUSTER_TASKS[0], demos_per_task=30, action_noise_std=0.04, seed_base=1000)
-    d1 = collect_expert_demos(CLUSTER_TASKS[1], demos_per_task=10, action_noise_std=0.22, seed_base=2000)
-    d2 = collect_expert_demos(CLUSTER_TASKS[2], demos_per_task=35, action_noise_std=0.05, seed_base=3000)
+    #    Cluster 0: strong specialist (25 demos/task -> ~80-95% SR)
+    #    Cluster 1: sub-optimal specialist (6 noisier demos/task -> ~55-75% SR -> room to surpass!)
+    #    Cluster 2: hard precision specialist (30 demos/task -> ~65-85% SR)
+    print("=== Collecting specialist demonstrations on Hard MT12 ===")
+    d0 = collect_expert_demos(CLUSTER_TASKS[0], demos_per_task=25, action_noise_std=0.05, seed_base=1000)
+    d1 = collect_expert_demos(CLUSTER_TASKS[1], demos_per_task=6, action_noise_std=0.25, seed_base=2000)
+    d2 = collect_expert_demos(CLUSTER_TASKS[2], demos_per_task=30, action_noise_std=0.05, seed_base=3000)
 
     # Global observation stats shared cleanly across all models
     all_obs = np.concatenate([d0[0], d1[0], d2[0]], axis=0)
@@ -254,35 +257,37 @@ def main():
     np.savez(out_dir / "obs_stats.npz", mean=obs_mean, std=obs_std)
 
     ode_cfg = FlowScheduleConfig(num_steps=10, noise_method="flow_ode", noise_scale=0.0)
+    env_pool = TaskEnvPool(ALL_TASKS, pool_size=10, action_horizon=5, max_episode_steps=200)
     summary = {"teachers": {}, "sft_student": {}}
 
     # 2. Train 3 specialist teachers
     teacher_specs = [
         (0, d0, 100, 101),
-        (1, d1, 55, 202),   # Moderate training + noisy demos -> sub-optimal teacher (~60-78% SR)
+        (1, d1, 45, 202),   # Sub-optimal teacher (~55-75% SR) leaving clear headroom for RL!
         (2, d2, 110, 303),
     ]
     for cid, (o, t, c), epochs, seed in teacher_specs:
         print(f"\n=== Training Specialist Teacher {cid} ({CLUSTER_NAMES[cid]}) ===")
         teacher = train_flow_bc(o, t, c, obs_mean, obs_std, num_epochs=epochs, device=args.device, seed=seed)
         torch.save(teacher.state_dict(), out_dir / f"teacher_cluster{cid}.pt")
-        res = evaluate_policy(teacher, CLUSTER_TASKS[cid], ode_cfg, episodes_per_task=args.eval_eps, device=args.device)
+        res = evaluate_policy(teacher, CLUSTER_TASKS[cid], ode_cfg, episodes_per_task=args.eval_eps, device=args.device, env_pool=env_pool)
         summary["teachers"][str(cid)] = res
         print(f"  Teacher {cid} ODE SR ({args.eval_eps} eps/task): {res['overall_sr']*100:.2f}%  tasks={ {k: round(v*100,1) for k,v in res['task_sr'].items()} }")
 
     # 3. Train Joint Multi-Domain SFT Student from scarce multi-domain demos (realistic gap!)
     print("\n=== Collecting scarce multi-domain SFT demonstrations ===")
-    s0 = collect_expert_demos(CLUSTER_TASKS[0], demos_per_task=5, action_noise_std=0.18, seed_base=7000)
-    s1 = collect_expert_demos(CLUSTER_TASKS[1], demos_per_task=4, action_noise_std=0.25, seed_base=7500)
-    s2 = collect_expert_demos(CLUSTER_TASKS[2], demos_per_task=3, action_noise_std=0.22, seed_base=8000)
+    s0 = collect_expert_demos(CLUSTER_TASKS[0], demos_per_task=4, action_noise_std=0.20, seed_base=7000)
+    s1 = collect_expert_demos(CLUSTER_TASKS[1], demos_per_task=3, action_noise_std=0.25, seed_base=7500)
+    s2 = collect_expert_demos(CLUSTER_TASKS[2], demos_per_task=3, action_noise_std=0.20, seed_base=8000)
     s_obs = np.concatenate([s0[0], s1[0], s2[0]], axis=0)
     s_tid = np.concatenate([s0[1], s1[1], s2[1]], axis=0)
     s_chk = np.concatenate([s0[2], s1[2], s2[2]], axis=0)
 
     print("\n=== Training Multi-Domain SFT Student ===")
-    student = train_flow_bc(s_obs, s_tid, s_chk, obs_mean, obs_std, num_epochs=65, device=args.device, seed=999)
+    student = train_flow_bc(s_obs, s_tid, s_chk, obs_mean, obs_std, num_epochs=60, device=args.device, seed=999)
     torch.save(student.state_dict(), out_dir / "student_sft_init.pt")
-    s_res = evaluate_policy(student, ALL_TASKS, ode_cfg, episodes_per_task=args.eval_eps, device=args.device)
+    s_res = evaluate_policy(student, ALL_TASKS, ode_cfg, episodes_per_task=args.eval_eps, device=args.device, env_pool=env_pool)
+    env_pool.close()
     summary["sft_student"] = s_res
     print(f"  SFT Student ODE SR ({args.eval_eps} eps/task): overall={s_res['overall_sr']*100:.2f}%  clusters={ {k: round(v*100,1) for k,v in s_res['cluster_sr'].items()} }")
     print(f"  Per-task SFT SR: { {k: round(v*100,1) for k,v in s_res['task_sr'].items()} }")
