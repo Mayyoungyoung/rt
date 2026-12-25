@@ -352,6 +352,48 @@ def sample_sde_trajectory(
     return x_t, x_path, logp_steps
 
 
+def sde_logprobs_from_velocities(
+    v_all: torch.Tensor,
+    x_path: torch.Tensor,
+    cfg: FlowScheduleConfig,
+) -> torch.Tensor:
+    """Compute exact per-step joint Gaussian log-probs [B, N-1] from velocities and x_path."""
+    B = x_path.shape[0]
+    N = cfg.num_steps
+    M = N - 1
+    device = x_path.device
+    if M == 0:
+        return torch.zeros((B, 0), device=device, dtype=torch.float32)
+
+    t_cur, w0, w1, s, _ = step_transition_params(cfg, device=device, dtype=torch.float32)
+    x_s = x_path[:, :M].float()
+    x_next_s = x_path[:, 1 : M + 1].float()
+    v_s = v_all[:, :M].float()
+
+    extra_dims = (1,) * (x_s.ndim - 2)
+    t_b = t_cur[:M].view(1, M, *extra_dims)
+    w0_b = w0[:M].view(1, M, *extra_dims)
+    w1_b = w1[:M].view(1, M, *extra_dims)
+    s_b = s[:M].view(1, M, *extra_dims)
+
+    x0_hat = x_s - t_b * v_s
+    x1_hat = x_s + (1.0 - t_b) * v_s
+    mu = w0_b * x0_hat + w1_b * x1_hat
+
+    x_act = slice_active_action(x_next_s, cfg)
+    mu_act = slice_active_action(mu, cfg)
+    zero_mask = s_b <= 0.0
+    s_safe = torch.where(zero_mask, torch.ones_like(s_b), s_b)
+    elem_lp = (
+        -torch.log(s_safe)
+        - 0.5 * math.log(2.0 * math.pi)
+        - 0.5 * ((x_act - mu_act) / s_safe) ** 2
+    )
+    elem_lp = torch.where(zero_mask, torch.zeros_like(elem_lp), elem_lp)
+    reduce_dims = tuple(range(2, elem_lp.ndim))
+    return elem_lp.sum(dim=reduce_dims)  # [B, M]
+
+
 def evaluate_sde_trajectory(
     velocity_all_fn: Callable[[torch.Tensor, torch.Tensor], torch.Tensor],
     x_path: torch.Tensor,
@@ -370,42 +412,10 @@ def evaluate_sde_trajectory(
     B = x_path.shape[0]
     N = cfg.num_steps
     device = x_path.device
-    t_cur, w0, w1, s, _ = step_transition_params(cfg, device=device, dtype=torch.float32)
+    t_cur, _, _, _, _ = step_transition_params(cfg, device=device, dtype=torch.float32)
 
     x_inputs = x_path[:, :-1]  # [B, N, ...]
     t_batch = t_cur.unsqueeze(0).expand(B, N).to(dtype=x_path.dtype)
     v_all = velocity_all_fn(x_inputs, t_batch)  # [B, N, ...]
-
-    M = N - 1
-    if M == 0:
-        return v_all, torch.zeros((B, 0), device=device, dtype=torch.float32)
-
-    x_s = x_path[:, :M].float()
-    x_next_s = x_path[:, 1 : M + 1].float()
-    v_s = v_all[:, :M].float()
-
-    # Broadcast [M] -> [1, M, 1, ...]
-    extra_dims = (1,) * (x_s.ndim - 2)
-    t_b = t_cur[:M].view(1, M, *extra_dims)
-    w0_b = w0[:M].view(1, M, *extra_dims)
-    w1_b = w1[:M].view(1, M, *extra_dims)
-    s_b = s[:M].view(1, M, *extra_dims)
-
-    x0_hat = x_s - t_b * v_s
-    x1_hat = x_s + (1.0 - t_b) * v_s
-    mu = w0_b * x0_hat + w1_b * x1_hat
-
-    # Compute exact joint logp per step i in 0..M-1
-    x_act = slice_active_action(x_next_s, cfg)
-    mu_act = slice_active_action(mu, cfg)
-    zero_mask = s_b <= 0.0
-    s_safe = torch.where(zero_mask, torch.ones_like(s_b), s_b)
-    elem_lp = (
-        -torch.log(s_safe)
-        - 0.5 * math.log(2.0 * math.pi)
-        - 0.5 * ((x_act - mu_act) / s_safe) ** 2
-    )
-    elem_lp = torch.where(zero_mask, torch.zeros_like(elem_lp), elem_lp)
-    reduce_dims = tuple(range(2, elem_lp.ndim))
-    logp_steps = elem_lp.sum(dim=reduce_dims)  # [B, M]
+    logp_steps = sde_logprobs_from_velocities(v_all, x_path, cfg)
     return v_all, logp_steps

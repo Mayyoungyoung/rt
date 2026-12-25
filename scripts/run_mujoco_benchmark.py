@@ -256,7 +256,7 @@ def get_experiment_spec(exp_name: str, total_rounds: int, base_beta: float, nois
         "max_kl_weight": None,
         "sequential_switch_round": None,
         "use_dynamic_sampling": False,
-        "w_min": 0.15,
+        "w_min": 0.22,
         "fut_kl_target_std": 0.25,
         "inject_forgetting_round": None,
     }
@@ -306,6 +306,12 @@ def get_experiment_spec(exp_name: str, total_rounds: int, base_beta: float, nois
     elif exp_name == "A1_undamped_fut_kl":
         spec["method"] = "fc_mopd"
         spec["fut_kl_target_std"] = None
+    elif exp_name == "A1_myopic_dual":
+        spec["method"] = "mopd_env_ppo"
+        spec["dual_mode"] = "dual_bidirectional"
+        spec["use_dynamic_sampling"] = True
+        spec["use_intra"] = False
+        spec["use_inter"] = False
     elif exp_name == "A2_unsupervised_tail3":
         spec["method"] = "fc_mopd"
         spec["unsupervised_tail_steps"] = 3
@@ -335,6 +341,10 @@ def get_experiment_spec(exp_name: str, total_rounds: int, base_beta: float, nois
     elif exp_name == "A4_ddpm_memoryless":
         spec["method"] = "fc_mopd"
         spec["noise_method"] = "ddpm_memoryless_scaled"
+    elif exp_name == "A4_ddpm_cps":
+        spec["method"] = "fc_mopd"
+        spec["noise_method"] = "ddpm_cps"
+        spec["noise_scale"] = 0.25
     elif exp_name == "A4_clipped_weight":
         spec["method"] = "fc_mopd"
         spec["max_kl_weight"] = 5.0
@@ -401,14 +411,14 @@ def run_single_experiment(
     dual_cfg = DualConstraintConfig(
         mode=spec["dual_mode"],
         beta_init=spec["beta_init"],
-        beta_min=0.02,
-        beta_max=4.0,
-        alpha_beta=0.25,
+        beta_min=0.10,
+        beta_max=1.25,
+        alpha_beta=0.15,
         delta_init=1.0,
         delta_min=0.10,
         delta_max=8.0,
-        relax_rate=1.25,
-        tighten_rate=0.70,
+        relax_rate=1.20,
+        tighten_rate=0.75,
         match_margin=0.04,
         regress_drop=0.06,
         w_min=spec["w_min"],
@@ -725,6 +735,7 @@ def run_single_experiment(
                     loss_cfg=loss_cfg,
                     ppo_active=ppo_epoch_active,
                     sample_weights_batch=b_wk,
+                    x_path=b_xp,
                 )
 
                 optimizer.zero_grad()

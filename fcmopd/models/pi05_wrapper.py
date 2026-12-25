@@ -305,22 +305,30 @@ class Pi05FlowVLA(nn.Module):
         """Freeze PaliGemma VLM when train_expert_only=True; train 300M Action Expert + Critic."""
         if self.train_expert_only:
             for name, p in self.pi0.named_parameters():
-                # In RLinf Pi0, Action Expert weights live in:
+                # In RLinf Pi0, Action Expert weights live strictly in:
                 #   action_in_proj, action_out_proj, time_mlp_in, time_mlp_out,
-                #   and expert index 1 inside llm.layers.* (.1., _1, norms[1], mlps[1], q_projs[1], ...)
+                #   and expert index 1 inside llm (final_norms.1, pre_*_norms.1, mlps.1, *_projs.1).
                 is_expert = (
                     name.startswith(("action_in_proj", "action_out_proj", "time_mlp_in", "time_mlp_out"))
-                    or ".1." in name
-                    or "_1." in name
-                    or name.endswith(("_1.weight", "_1.bias"))
-                    or "final_norms.1" in name
-                    or "pre_attention_norms.1" in name
-                    or "pre_ffw_norms.1" in name
-                    or "mlps.1." in name
-                    or "q_projs.1." in name
-                    or "k_projs.1." in name
-                    or "v_projs.1." in name
-                    or "o_projs.1." in name
+                    or (
+                        name.startswith("llm.")
+                        and any(
+                            tok in name
+                            for tok in (
+                                "final_norms.1",
+                                "pre_attention_norms.1",
+                                "pre_ffw_norms.1",
+                                "mlps.1.",
+                                "q_projs.1.",
+                                "k_projs.1.",
+                                "v_projs.1.",
+                                "o_projs.1.",
+                                "gate_projs.1.",
+                                "up_projs.1.",
+                                "down_projs.1.",
+                            )
+                        )
+                    )
                 )
                 p.requires_grad_(is_expert)
             # Keep frozen SigLIP vision encoder in eval mode

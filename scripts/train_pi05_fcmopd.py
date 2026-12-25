@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 os.environ.setdefault("MUJOCO_GL", "egl")
+os.environ.setdefault("TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD", "1")
 
 import gymnasium as gym
 import metaworld
@@ -57,6 +58,24 @@ MW_CLUSTERS: Dict[int, List[Tuple[str, str]]] = {
         ("pick-place-v3", "Pick and place a puck to a goal"),
     ],
 }
+
+# Hard MetaWorld tasks with exact RLinf metaworld_config.json prompts (big SFT -> Teacher gap!)
+MW_HARD_CLUSTERS: Dict[int, List[Tuple[str, str]]] = {
+    0: [
+        ("assembly-v3", "Pick up a nut and place it onto a peg"),
+        ("box-close-v3", "Grasp the cover and close the box with it"),
+        ("peg-insert-side-v3", "Insert a peg sideways"),
+        ("shelf-place-v3", "Pick and place a puck onto a shelf"),
+    ],
+    1: [
+        ("basketball-v3", "Dunk the basketball into the basket"),
+        ("bin-picking-v3", "Grasp the puck from one bin and place it into another bin"),
+        ("pick-place-wall-v3", "Pick a puck, bypass a wall and place the puck"),
+        ("pick-place-v3", "Pick and place a puck to a goal"),
+    ],
+}
+
+MW_ACTIVE_CLUSTERS: Dict[int, List[Tuple[str, str]]] = MW_CLUSTERS
 
 
 def make_mw_env(env_name: str):
@@ -147,7 +166,7 @@ def evaluate_pi05_domain(
     ep_lens: List[int] = []
 
     if domain == "metaworld":
-        tasks = [item for lst in MW_CLUSTERS.values() for item in lst]
+        tasks = [item for lst in MW_ACTIVE_CLUSTERS.values() for item in lst]
         for tidx, (env_name, prompt) in enumerate(tasks):
             env = make_mw_env(env_name)
             succ = 0
@@ -233,6 +252,7 @@ def main():
     parser.add_argument("--rlinf-root", type=str, default="/root/rivermind-data/rlinf_min")
     parser.add_argument("--tokenizer", type=str, default="/root/rivermind-data/paligemma_tokenizer.model")
     parser.add_argument("--student-ckpt", type=str, required=True)
+    parser.add_argument("--merge-student-b", type=str, default="", help="Optional second SFT checkpoint to linearly merge (0.5/0.5) for multi-domain student init")
     parser.add_argument("--mw-teacher-ckpt", type=str, default="/root/rivermind-data/checkpoints/RLinf-Pi05-MetaWorld-RL-FlowSDE")
     parser.add_argument("--libero-teacher-ckpt", type=str, default="/root/rivermind-data/checkpoints/RLinf-Pi05-PPO-LIBERO-130")
     parser.add_argument("--rounds", type=int, default=12)
@@ -246,8 +266,14 @@ def main():
     parser.add_argument("--noise-method", type=str, default="ddpm_cps")
     parser.add_argument("--noise-scale", type=float, default=0.20)
     parser.add_argument("--eval-eps", type=int, default=5)
+    parser.add_argument("--skip-init-eval", action="store_true")
+    parser.add_argument("--critic-warmup", type=int, default=1)
+    parser.add_argument("--task-set", type=str, default="hard", choices=["standard", "hard"])
     parser.add_argument("--out-dir", type=str, default="/root/rivermind-data/results/pi05")
     args = parser.parse_args()
+
+    global MW_ACTIVE_CLUSTERS
+    MW_ACTIVE_CLUSTERS = MW_HARD_CLUSTERS if args.task_set == "hard" else MW_CLUSTERS
 
     device = "cuda"
     torch.manual_seed(args.seed)
@@ -270,14 +296,18 @@ def main():
         teacher_ckpts["metaworld"] = mw_dir
         cluster_domains[0] = "metaworld"
         cluster_domains[1] = "metaworld"
-        teacher_sr_prior[0] = 0.90
-        teacher_sr_prior[1] = 0.72
+        if args.task_set == "hard":
+            teacher_sr_prior[0] = 0.50
+            teacher_sr_prior[1] = 0.6875
+        else:
+            teacher_sr_prior[0] = 0.90
+            teacher_sr_prior[1] = 0.72
 
     if "libero_10" in args.domains:
         lib_dir = Path(args.libero_teacher_ckpt)
         domain_stats["libero_10"] = DomainNormStats.from_json(
             lib_dir / "physical-intelligence/libero/norm_stats.json",
-            domain="libero_10", action_dim=7, action_chunk=10, state_dim=8,
+            domain="libero_10", action_dim=7, action_chunk=5, state_dim=8,
             num_images=2, use_quantiles=True, discrete_state_input=False,
         )
         teacher_ckpts["libero_10"] = lib_dir
@@ -285,10 +315,14 @@ def main():
         cluster_domains[cid_lib] = "libero_10"
         teacher_sr_prior[cid_lib] = 0.92
 
-    max_horizon = max(s.action_chunk for s in domain_stats.values())
+    max_horizon = 10 if "libero_10" in domain_stats else max(s.action_chunk for s in domain_stats.values())
 
     # Instantiate Student on GPU
-    print(f"Loading Pi0.5 Student from {args.student_ckpt} (horizon={max_horizon})...")
+    student_ckpt_path = Path(args.student_ckpt)
+    if args.merge_student_b:
+        merged_file = Path("/root/rivermind-data/checkpoints/merged_mw_libero_sft.safetensors")
+        student_ckpt_path = create_merged_student_weights(student_ckpt_path, Path(args.merge_student_b), merged_file, alpha=0.5)
+    print(f"Loading Pi0.5 Student from {student_ckpt_path} (horizon={max_horizon})...")
     student = Pi05FlowVLA(
         rlinf_root=args.rlinf_root,
         tokenizer_path=args.tokenizer,
@@ -299,7 +333,7 @@ def main():
         add_critic=True,
         train_expert_only=True,
     )
-    student.load_safetensors(args.student_ckpt)
+    student.load_safetensors(student_ckpt_path)
     trainable = student.configure_trainable_params()
     n_train = sum(p.numel() for p in trainable)
     print(f"Student trainable params (300M Action Expert + 4-head Critic): {n_train/1e6:.2f}M")
@@ -327,13 +361,30 @@ def main():
 
     actor_params = [p for p in student.pi0.parameters() if p.requires_grad]
     critic_params = list(student.critic.parameters())
+    # True FP32 master weights for bf16 Action Expert params (~1.2 GB VRAM!) so
+    # small RL learning rates (3e-6) never underflow/quantize in bfloat16!
+    actor_masters = [p.detach().float().clone().requires_grad_(True) for p in actor_params]
     optimizer = torch.optim.AdamW(
         [
-            {"params": actor_params, "lr": args.lr_actor, "weight_decay": 0.01},
-            {"params": critic_params, "lr": args.lr_critic, "weight_decay": 0.01},
+            {"params": actor_masters, "lr": args.lr_actor, "weight_decay": 0.0},
+            {"params": critic_params, "lr": args.lr_critic, "weight_decay": 1e-4},
         ],
         betas=(0.9, 0.95),
     )
+
+    def _step_fp32_master():
+        for p, m in zip(actor_params, actor_masters):
+            if p.grad is not None:
+                m.grad = p.grad.detach().float()
+                p.grad = None
+            else:
+                m.grad = None
+        torch.nn.utils.clip_grad_norm_(actor_masters + critic_params, 1.0)
+        optimizer.step()
+        optimizer.zero_grad()
+        with torch.no_grad():
+            for p, m in zip(actor_params, actor_masters):
+                p.data.copy_(m.data.to(dtype=p.dtype))
 
     dual_mode = "dual_bidirectional" if args.exp == "fc_mopd_full" else ("global_anneal" if args.exp == "G4_reopd" else "fixed")
     dual_ctrl = ClusterDualController(
@@ -342,13 +393,13 @@ def main():
         cfg=DualConstraintConfig(
             mode=dual_mode,
             beta_init=args.base_beta,
-            beta_min=0.005,
-            beta_max=1.0,
-            alpha_beta=0.25,
+            beta_min=0.10,
+            beta_max=1.25,
+            alpha_beta=0.15,
             delta_init=0.4,
             delta_min=0.05,
             delta_max=4.0,
-            w_min=0.20,
+            w_min=0.22,
             total_rounds=args.rounds,
         ),
     )
@@ -391,14 +442,15 @@ def main():
     t_all = time.time()
 
     # Initial round-0 evaluation
-    init_eval = {}
-    for dom in args.domains:
-        init_eval[dom] = {
-            "ode": evaluate_pi05_domain(student, dom, domain_stats[dom], ode_cfgs[dom], episodes_per_task=args.eval_eps, device=device),
-            "sde": evaluate_pi05_domain(student, dom, domain_stats[dom], flow_cfgs[dom], episodes_per_task=args.eval_eps, device=device),
-        }
-        print(f"  [INIT {dom}] ODE={init_eval[dom]['ode']['overall_sr']*100:.1f}% | SDE={init_eval[dom]['sde']['overall_sr']*100:.1f}%")
-    eval_logs.append({"round": 0, "eval": init_eval})
+    if not args.skip_init_eval:
+        init_eval = {}
+        for dom in args.domains:
+            init_eval[dom] = {
+                "ode": evaluate_pi05_domain(student, dom, domain_stats[dom], ode_cfgs[dom], episodes_per_task=args.eval_eps, device=device),
+                "sde": evaluate_pi05_domain(student, dom, domain_stats[dom], flow_cfgs[dom], episodes_per_task=args.eval_eps, device=device),
+            }
+            print(f"  [INIT {dom}] ODE={init_eval[dom]['ode']['overall_sr']*100:.1f}% | SDE={init_eval[dom]['sde']['overall_sr']*100:.1f}%")
+        eval_logs.append({"round": 0, "eval": init_eval})
 
     for r in range(args.rounds):
         t_r0 = time.time()
@@ -423,7 +475,7 @@ def main():
                 ok = False
 
                 if dom == "metaworld":
-                    env_name, prompt = MW_CLUSTERS[cid][ep_i % len(MW_CLUSTERS[cid])]
+                    env_name, prompt = MW_ACTIVE_CLUSTERS[cid][ep_i % len(MW_ACTIVE_CLUSTERS[cid])]
                     env = make_mw_env(env_name)
                     raw_obs, _ = env.reset(seed=int(rng.integers(0, 50000)))
                     for _ in range(15):
@@ -617,7 +669,7 @@ def main():
             mask = cids_arr == cid
             mean_kl_c[cid] = float(kl_cache[mask].sum(dim=-1).mean().item()) if mask.any() else 0.0
         if not calibrated and dual_mode == "dual_bidirectional":
-            dual_ctrl.calibrate_initial_delta(mean_kl_c, factor=0.80)
+            dual_ctrl.calibrate_initial_delta(mean_kl_c, factor=0.45)
             calibrated = True
         t_teach = time.time() - t_tc0
 
@@ -632,7 +684,7 @@ def main():
             use_intra_future_kl=use_intra,
             use_inter_future_kl=use_inter,
             bootstrap_on_truncation=True,
-            use_critic_intra_baseline=(r >= 2),
+            use_critic_intra_baseline=(r >= args.critic_warmup),
             normalize_env_adv=False,
             fut_kl_target_std=0.25,
             clip_fut_kl_adv=5.0,
@@ -642,7 +694,7 @@ def main():
         t_u0 = time.time()
         student.train()
         student.pi0.img.eval()  # keep frozen vision encoder eval
-        ppo_active = (r >= 2) or (active_method == "velocity_mopd")
+        ppo_active = (r >= args.critic_warmup) or (active_method == "velocity_mopd")
         reopd_alpha = max(0.0, 1.0 - float(r) / float(max(args.rounds - 1, 1)))
         loss_cfg = FCMOPDLossConfig(
             method=active_method,
@@ -702,23 +754,20 @@ def main():
                         flow_cfg=flow_cfgs[dom],
                         loss_cfg=loss_cfg,
                         ppo_active=ppo_epoch_active,
+                        x_path=xp,
                     )
 
                     (out_l["total_loss"] / float(args.grad_accum)).backward()
                     accum_count += 1
                     if accum_count >= args.grad_accum:
-                        torch.nn.utils.clip_grad_norm_(trainable, 1.0)
-                        optimizer.step()
-                        optimizer.zero_grad()
+                        _step_fp32_master()
                         accum_count = 0
 
                     for k in metrics_acc:
                         metrics_acc[k].append(float(out_l[k].item()))
                     ep_akl.append(float(out_l["approx_kl"].item()))
             if accum_count > 0:
-                torch.nn.utils.clip_grad_norm_(trainable, 1.0)
-                optimizer.step()
-                optimizer.zero_grad()
+                _step_fp32_master()
             if ppo_epoch_active and active_method != "velocity_mopd" and ep_akl and float(np.mean(ep_akl)) > 0.04:
                 ppo_epoch_active = False
         t_upd = time.time() - t_u0

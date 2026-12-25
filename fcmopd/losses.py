@@ -25,7 +25,7 @@ from typing import Dict, Literal, Optional
 import torch
 import torch.nn.functional as F
 
-from .flow_sde import FlowScheduleConfig, analytic_step_kl, terminal_det_mse
+from .flow_sde import FlowScheduleConfig, analytic_step_kl, sde_logprobs_from_velocities, terminal_det_mse
 
 MethodType = Literal[
     "velocity_mopd",
@@ -73,6 +73,7 @@ def compute_fcmopd_loss(
     loss_cfg: FCMOPDLossConfig,
     ppo_active: bool = True,
     sample_weights_batch: Optional[torch.Tensor] = None,
+    x_path: Optional[torch.Tensor] = None,
 ) -> Dict[str, torch.Tensor]:
     """Compute unified actor + distillation + dual-head critic loss."""
     B, N = v_student_all.shape[:2]
@@ -106,13 +107,20 @@ def compute_fcmopd_loss(
         loss_ppo_per_sample = torch.zeros(B, device=device, dtype=torch.float32)
     elif loss_cfg.method == "reopd":
         # ReOPD-Flow baseline (Yan et al., Dec 2026):
-        # Combines current-step myopic teacher signal and env GAE via stage-adaptive
-        # leader-follower directional filtering (retains secondary credit only when
-        # aligned with leading direction) and global annealing alpha -> 0.
+        # Exact current-step myopic teacher transition log-likelihood ratio:
+        #   A^T_{t,i} = log p_T(x_{t,i+1} | x_{t,i}, c_t) - log p_S(x_{t,i+1} | x_{t,i}, c_t)
+        # combined with env GAE via stage-adaptive leader-follower directional gating
+        # and global linear annealing alpha -> 0 (NO future KL credit assignment!).
         alpha = float(loss_cfg.reopd_alpha)
-        # Current-step teacher signal: negative centered myopic KL_t,i (myopic, no future KL!)
-        kl_det = kl_steps.detach()
-        teacher_sig = -(kl_det - kl_det.mean(dim=0, keepdim=True))  # [B, M]
+        if x_path is not None:
+            with torch.no_grad():
+                lp_teacher = sde_logprobs_from_velocities(v_teacher_all.detach(), x_path, flow_cfg)
+            raw_t = (lp_teacher - logp_old_steps.detach()).float()  # [B, M]
+            teacher_sig = raw_t - raw_t.mean(dim=0, keepdim=True)
+            t_std = teacher_sig.std(unbiased=False).clamp(min=1e-6)
+            teacher_sig = (teacher_sig * min(1.0, 0.25 / float(t_std.item()))).clamp(-5.0, 5.0)
+        else:
+            teacher_sig = torch.zeros_like(logp_new_steps)
         env_sig = adv_env.detach().unsqueeze(-1).expand_as(teacher_sig)  # [B, M]
 
         if loss_cfg.reopd_directional_gate:
@@ -153,11 +161,12 @@ def compute_fcmopd_loss(
     elif loss_cfg.method == "velocity_mopd":
         policy_obj = (beta_batch * loss_kl_per_sample + loss_cfg.lambda_det * loss_det_per_sample).mean()
     elif loss_cfg.method == "reopd":
-        # Global annealed analytic KL + det MSE alongside ReOPD PPO surrogate
+        # Global annealed analytic KL (beta_batch is ALREADY globally annealed by dual_mode="global_anneal")
+        # + annealed terminal det MSE alongside ReOPD directional PPO surrogate.
         alpha = float(loss_cfg.reopd_alpha)
         policy_obj = (
             loss_ppo_per_sample
-            + (alpha * beta_batch) * loss_kl_per_sample
+            + beta_batch * loss_kl_per_sample
             + (alpha * loss_cfg.lambda_det) * loss_det_per_sample
         ).mean()
     else:
