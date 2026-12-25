@@ -1,0 +1,161 @@
+{
+  "exp_name": "fc_mopd_full",
+  "seed": 42,
+  "domains": [
+    "metaworld"
+  ],
+  "wall_clock_sec": 1832.9,
+  "eval_history": [
+    {
+      "round": 4,
+      "eval": {
+        "metaworld": {
+          "ode": {
+            "domain": "metaworld",
+            "overall_sr": 0.3333333333333333,
+            "task_sr": {
+              "assembly-v3": 0.3333333333333333,
+              "box-close-v3": 1.0,
+              "peg-insert-side-v3": 0.0,
+              "shelf-place-v3": 0.0,
+              "basketball-v3": 0.0,
+              "bin-picking-v3": 0.3333333333333333,
+              "pick-place-wall-v3": 1.0,
+              "pick-place-v3": 0.0
+            },
+            "mean_ep_chunks": 32.208333333333336
+          },
+          "sde": {
+            "domain": "metaworld",
+            "overall_sr": 0.375,
+            "task_sr": {
+              "assembly-v3": 0.6666666666666666,
+              "box-close-v3": 0.6666666666666666,
+              "peg-insert-side-v3": 0.0,
+              "shelf-place-v3": 0.3333333333333333,
+              "basketball-v3": 0.0,
+              "bin-picking-v3": 0.3333333333333333,
+              "pick-place-wall-v3": 0.3333333333333333,
+              "pick-place-v3": 0.6666666666666666
+            },
+            "mean_ep_chunks": 31.625
+          }
+        }
+      }
+    }
+  ],
+  "round_history": [
+    {
+      "round": 1,
+      "train_sr": 0.3333333333333333,
+      "train_sr_cluster": {
+        "0": 0.3333333333333333,
+        "1": 0.3333333333333333
+      },
+      "mean_ep_chunks": 33.5,
+      "mean_kl_cluster": {
+        "0": 3.6681575775146484,
+        "1": 4.15362024307251
+      },
+      "beta": {
+        "0": 0.4278661219492426,
+        "1": 0.4278661219492427
+      },
+      "delta": {
+        "0": 1.5681373643875123,
+        "1": 1.775672653913498
+      },
+      "loss_ppo": 0.0,
+      "loss_kl": 2.952068005457963,
+      "loss_det": 0.07778000440632943,
+      "time_rollout_s": 148.0,
+      "time_teacher_s": 82.5,
+      "time_update_s": 97.9,
+      "peak_vram_gb": 13.7
+    },
+    {
+      "round": 2,
+      "train_sr": 0.16666666666666666,
+      "train_sr_cluster": {
+        "0": 0.2,
+        "1": 0.14285714285714285
+      },
+      "mean_ep_chunks": 36.666666666666664,
+      "mean_kl_cluster": {
+        "0": 1.9851852655410767,
+        "1": 2.0554616451263428
+      },
+      "beta": {
+        "0": 0.4497524713243643,
+        "1": 0.4421212760469937
+      },
+      "delta": {
+        "0": 1.4897304961681366,
+        "1": 1.686889021217823
+      },
+      "loss_ppo": -0.1097787162119692,
+      "loss_kl": 1.7200683078982613,
+      "loss_det": 0.05442575715820898,
+      "time_rollout_s": 160.1,
+      "time_teacher_s": 86.1,
+      "time_update_s": 110.5,
+      "peak_vram_gb": 13.7
+    },
+    {
+      "round": 3,
+      "train_sr": 0.5,
+      "train_sr_cluster": {
+        "0": 0.6,
+        "1": 0.42857142857142855
+      },
+      "mean_ep_chunks": 27.333333333333332,
+      "mean_kl_cluster": {
+        "0": 1.6045774221420288,
+        "1": 1.805187463760376
+      },
+      "beta": {
+        "0": 0.4588689198376183,
+        "1": 0.4505872944593894
+      },
+      "delta": {
+        "0": 1.4152439713597298,
+        "1": 1.6025445701569316
+      },
+      "loss_ppo": -1.5025863028699304,
+      "loss_kl": 1.6458126197500926,
+      "loss_det": 0.04645592657985484,
+      "time_rollout_s": 127.2,
+      "time_teacher_s": 66.7,
+      "time_update_s": 90.9,
+      "peak_vram_gb": 13.7
+    },
+    {
+      "round": 4,
+      "train_sr": 0.25,
+      "train_sr_cluster": {
+        "0": 0.25,
+        "1": 0.25
+      },
+      "mean_ep_chunks": 33.416666666666664,
+      "mean_kl_cluster": {
+        "0": 1.3892854452133179,
+        "1": 1.477070689201355
+      },
+      "beta": {
+        "0": 0.46116837255997356,
+        "1": 0.4485786092527234
+      },
+      "delta": {
+        "0": 1.3444817727917433,
+        "1": 1.522417341649085
+      },
+      "loss_ppo": -0.2600019044510209,
+      "loss_kl": 1.3342912509889886,
+      "loss_det": 0.04742835500821619,
+      "time_rollout_s": 149.8,
+      "time_teacher_s": 85.7,
+      "time_update_s": 100.1,
+      "peak_vram_gb": 13.7
+    }
+  ]
+}

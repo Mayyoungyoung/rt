@@ -1,0 +1,107 @@
+{
+  "ckpt": "/root/rivermind-data/checkpoints/RLinf-Pi05-MetaWorld-SFT",
+  "domain": "metaworld",
+  "eval_eps": 3,
+  "results": [
+    {
+      "noise_method": "flow_ode",
+      "noise_scale": 0.0,
+      "overall_sr": 0.8055555555555555,
+      "task_sr": {
+        "reach-v3": 0.3333333333333333,
+        "button-press-topdown-v3": 1.0,
+        "door-open-v3": 1.0,
+        "drawer-close-v3": 1.0,
+        "window-open-v3": 1.0,
+        "faucet-open-v3": 1.0,
+        "coffee-button-v3": 1.0,
+        "drawer-open-v3": 1.0,
+        "push-v3": 1.0,
+        "pick-place-v3": 0.6666666666666666,
+        "bin-picking-v3": 0.3333333333333333,
+        "assembly-v3": 0.3333333333333333
+      },
+      "wall_sec": 309.8
+    },
+    {
+      "noise_method": "ddpm_cps",
+      "noise_scale": 0.1,
+      "overall_sr": 0.7777777777777777,
+      "task_sr": {
+        "reach-v3": 0.3333333333333333,
+        "button-press-topdown-v3": 1.0,
+        "door-open-v3": 1.0,
+        "drawer-close-v3": 1.0,
+        "window-open-v3": 1.0,
+        "faucet-open-v3": 1.0,
+        "coffee-button-v3": 1.0,
+        "drawer-open-v3": 0.6666666666666666,
+        "push-v3": 0.3333333333333333,
+        "pick-place-v3": 0.6666666666666666,
+        "bin-picking-v3": 0.6666666666666666,
+        "assembly-v3": 0.6666666666666666
+      },
+      "wall_sec": 300.5
+    },
+    {
+      "noise_method": "ddpm_cps",
+      "noise_scale": 0.2,
+      "overall_sr": 0.7222222222222222,
+      "task_sr": {
+        "reach-v3": 0.3333333333333333,
+        "button-press-topdown-v3": 1.0,
+        "door-open-v3": 1.0,
+        "drawer-close-v3": 1.0,
+        "window-open-v3": 1.0,
+        "faucet-open-v3": 1.0,
+        "coffee-button-v3": 0.6666666666666666,
+        "drawer-open-v3": 0.6666666666666666,
+        "push-v3": 0.6666666666666666,
+        "pick-place-v3": 0.3333333333333333,
+        "bin-picking-v3": 0.3333333333333333,
+        "assembly-v3": 0.6666666666666666
+      },
+      "wall_sec": 326.9
+    },
+    {
+      "noise_method": "ddpm_memoryless_scaled",
+      "noise_scale": 0.4,
+      "overall_sr": 0.6944444444444443,
+      "task_sr": {
+        "reach-v3": 0.6666666666666666,
+        "button-press-topdown-v3": 1.0,
+        "door-open-v3": 1.0,
+        "drawer-close-v3": 1.0,
+        "window-open-v3": 1.0,
+        "faucet-open-v3": 1.0,
+        "coffee-button-v3": 0.6666666666666666,
+        "drawer-open-v3": 1.0,
+        "push-v3": 0.3333333333333333,
+        "pick-place-v3": 0.0,
+        "bin-picking-v3": 0.3333333333333333,
+        "assembly-v3": 0.3333333333333333
+      },
+      "wall_sec": 316.7
+    },
+    {
+      "noise_method": "flow_sde",
+      "noise_scale": 0.5,
+      "overall_sr": 0.611111111111111,
+      "task_sr": {
+        "reach-v3": 0.0,
+        "button-press-topdown-v3": 1.0,
+        "door-open-v3": 1.0,
+        "drawer-close-v3": 1.0,
+        "window-open-v3": 1.0,
+        "faucet-open-v3": 1.0,
+        "coffee-button-v3": 0.6666666666666666,
+        "drawer-open-v3": 1.0,
+        "push-v3": 0.0,
+        "pick-place-v3": 0.0,
+        "bin-picking-v3": 0.3333333333333333,
+        "assembly-v3": 0.3333333333333333
+      },
+      "wall_sec": 399.0
+    }
+  ]
+}

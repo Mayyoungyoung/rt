@@ -1,0 +1,2303 @@
+{
+  "teacher_mean_sr": 78.25000000000001,
+  "teacher_cluster_sr": {
+    "0": 95.75,
+    "1": 46.0,
+    "2": 93.0
+  },
+  "sft_mean_sr": 48.91666666666667,
+  "sft_cluster_sr": {
+    "0": 65.75,
+    "1": 46.50000000000001,
+    "2": 34.5
+  },
+  "table": [
+    {
+      "exp_name": "G1_velocity_mopd",
+      "display_name": "G1: Velocity MOPD (Distill)",
+      "n_seeds": 3,
+      "seeds": [
+        42,
+        43,
+        44
+      ],
+      "ode_mean": 75.0,
+      "ode_std": 3.042522710588112,
+      "sde_mean": 76.97222222222223,
+      "sde_std": 2.5225831851350176,
+      "c0_ode": 85.91666666666667,
+      "c0_std": 10.125257198379366,
+      "c1_ode": 46.5,
+      "c1_std": 1.3919410907075087,
+      "c2_ode": 92.58333333333333,
+      "c2_std": 1.8929694486000912,
+      "mean_ep_chunks": 22.748055555555553,
+      "wall_clock_sec": 1333.7333333333333,
+      "vs_teacher": {
+        "n_tasks": 12,
+        "student_mean_sr": 0.75,
+        "teacher_mean_sr": 0.7825000000000001,
+        "delta_sr": -0.032500000000000084,
+        "surpass_count": 5,
+        "tie_count": 1,
+        "below_count": 6,
+        "surpass_frac": 0.4166666666666667,
+        "bootstrap_p_two_sided": 0.1465,
+        "bootstrap_ci_low": -0.08083333333333335,
+        "bootstrap_ci_high": 0.0063888888888889,
+        "wilcoxon_p_two_sided": 0.2783203125
+      },
+      "task_avg_ode": {
+        "assembly-v3": 0.9533333333333333,
+        "basketball-v3": 0.18333333333333335,
+        "bin-picking-v3": 0.6366666666666667,
+        "box-close-v3": 0.6699999999999999,
+        "hammer-v3": 0.8866666666666667,
+        "peg-insert-side-v3": 1.0,
+        "pick-place-wall-v3": 0.9700000000000001,
+        "push-wall-v3": 1.0,
+        "reach-wall-v3": 0.88,
+        "shelf-place-v3": 0.7799999999999999,
+        "soccer-v3": 0.32666666666666666,
+        "sweep-into-v3": 0.7133333333333334
+      }
+    },
+    {
+      "exp_name": "G2_mopd_env_ppo",
+      "display_name": "G2: MOPD + Env PPO (Myopic)",
+      "n_seeds": 3,
+      "seeds": [
+        42,
+        43,
+        44
+      ],
+      "ode_mean": 77.1111111111111,
+      "ode_std": 2.141412652467545,
+      "sde_mean": 79.13888888888887,
+      "sde_std": 2.464094003738346,
+      "c0_ode": 91.5,
+      "c0_std": 6.571719714047452,
+      "c1_ode": 47.083333333333336,
+      "c1_std": 2.742413778650722,
+      "c2_ode": 92.75,
+      "c2_std": 1.14564392373896,
+      "mean_ep_chunks": 22.358333333333334,
+      "wall_clock_sec": 1280.8999999999999,
+      "vs_teacher": {
+        "n_tasks": 12,
+        "student_mean_sr": 0.771111111111111,
+        "teacher_mean_sr": 0.7825000000000001,
+        "delta_sr": -0.011388888888889115,
+        "surpass_count": 5,
+        "tie_count": 1,
+        "below_count": 6,
+        "surpass_frac": 0.4166666666666667,
+        "bootstrap_p_two_sided": 0.4257,
+        "bootstrap_ci_low": -0.040000000000000015,
+        "bootstrap_ci_high": 0.015555555555555552,
+        "wilcoxon_p_two_sided": 0.5771484375
+      },
+      "task_avg_ode": {
+        "assembly-v3": 0.9666666666666667,
+        "basketball-v3": 0.21666666666666667,
+        "bin-picking-v3": 0.61,
+        "box-close-v3": 0.84,
+        "hammer-v3": 0.8799999999999999,
+        "peg-insert-side-v3": 1.0,
+        "pick-place-wall-v3": 0.9966666666666667,
+        "push-wall-v3": 1.0,
+        "reach-wall-v3": 0.94,
+        "shelf-place-v3": 0.7466666666666667,
+        "soccer-v3": 0.30333333333333334,
+        "sweep-into-v3": 0.7533333333333333
+      }
+    },
+    {
+      "exp_name": "G4_reopd",
+      "display_name": "G4: ReOPD-Flow (Baseline)",
+      "n_seeds": 3,
+      "seeds": [
+        42,
+        43,
+        44
+      ],
+      "ode_mean": 68.02777777777779,
+      "ode_std": 6.001350156731707,
+      "sde_mean": 69.83333333333333,
+      "sde_std": 3.7370145541297664,
+      "c0_ode": 82.41666666666667,
+      "c0_std": 8.675876516717683,
+      "c1_ode": 43.416666666666664,
+      "c1_std": 3.185252475602728,
+      "c2_ode": 78.25,
+      "c2_std": 6.49519052838329,
+      "mean_ep_chunks": 24.557777777777776,
+      "wall_clock_sec": 1222.1000000000001,
+      "vs_teacher": {
+        "n_tasks": 12,
+        "student_mean_sr": 0.6802777777777779,
+        "teacher_mean_sr": 0.7825000000000001,
+        "delta_sr": -0.10222222222222221,
+        "surpass_count": 1,
+        "tie_count": 0,
+        "below_count": 11,
+        "surpass_frac": 0.08333333333333333,
+        "bootstrap_p_two_sided": 0.0017,
+        "bootstrap_ci_low": -0.1694444444444445,
+        "bootstrap_ci_high": -0.04361111111111115,
+        "wilcoxon_p_two_sided": 0.00341796875
+      },
+      "task_avg_ode": {
+        "assembly-v3": 0.6833333333333332,
+        "basketball-v3": 0.18666666666666668,
+        "bin-picking-v3": 0.5366666666666666,
+        "box-close-v3": 0.9,
+        "hammer-v3": 0.7533333333333333,
+        "peg-insert-side-v3": 0.98,
+        "pick-place-wall-v3": 0.8966666666666666,
+        "push-wall-v3": 0.96,
+        "reach-wall-v3": 0.6833333333333332,
+        "shelf-place-v3": 0.57,
+        "soccer-v3": 0.3333333333333333,
+        "sweep-into-v3": 0.68
+      }
+    },
+    {
+      "exp_name": "G3_fc_mopd_fixed",
+      "display_name": "G3: FC-MOPD (Fixed beta)",
+      "n_seeds": 3,
+      "seeds": [
+        42,
+        43,
+        44
+      ],
+      "ode_mean": 76.8888888888889,
+      "ode_std": 2.05536785929844,
+      "sde_mean": 77.8888888888889,
+      "sde_std": 2.1251361612150252,
+      "c0_ode": 91.75,
+      "c0_std": 2.4109126902482467,
+      "c1_ode": 47.833333333333336,
+      "c1_std": 2.809952550014558,
+      "c2_ode": 91.08333333333333,
+      "c2_std": 3.3291640592396945,
+      "mean_ep_chunks": 22.516666666666666,
+      "wall_clock_sec": 1301.1666666666667,
+      "vs_teacher": {
+        "n_tasks": 12,
+        "student_mean_sr": 0.7688888888888888,
+        "teacher_mean_sr": 0.7825000000000001,
+        "delta_sr": -0.01361111111111124,
+        "surpass_count": 4,
+        "tie_count": 1,
+        "below_count": 7,
+        "surpass_frac": 0.3333333333333333,
+        "bootstrap_p_two_sided": 0.4957,
+        "bootstrap_ci_low": -0.05138888888888887,
+        "bootstrap_ci_high": 0.024999999999999984,
+        "wilcoxon_p_two_sided": 0.46484375
+      },
+      "task_avg_ode": {
+        "assembly-v3": 0.8866666666666667,
+        "basketball-v3": 0.23666666666666666,
+        "bin-picking-v3": 0.6533333333333333,
+        "box-close-v3": 0.8066666666666666,
+        "hammer-v3": 0.9700000000000001,
+        "peg-insert-side-v3": 0.9966666666666667,
+        "pick-place-wall-v3": 0.9199999999999999,
+        "push-wall-v3": 1.0,
+        "reach-wall-v3": 0.8933333333333334,
+        "shelf-place-v3": 0.84,
+        "soccer-v3": 0.31,
+        "sweep-into-v3": 0.7133333333333334
+      }
+    },
+    {
+      "exp_name": "fc_mopd_full",
+      "display_name": "FC-MOPD (Full, Dual)",
+      "n_seeds": 3,
+      "seeds": [
+        42,
+        43,
+        44
+      ],
+      "ode_mean": 79.1388888888889,
+      "ode_std": 2.4893290781371777,
+      "sde_mean": 79.02777777777779,
+      "sde_std": 1.8490488045158413,
+      "c0_ode": 90.58333333333333,
+      "c0_std": 5.51324163567437,
+      "c1_ode": 53.0,
+      "c1_std": 1.3919410907075054,
+      "c2_ode": 93.83333333333333,
+      "c2_std": 2.625991876098122,
+      "mean_ep_chunks": 21.97972222222222,
+      "wall_clock_sec": 1273.8666666666668,
+      "vs_teacher": {
+        "n_tasks": 12,
+        "student_mean_sr": 0.7913888888888888,
+        "teacher_mean_sr": 0.7825000000000001,
+        "delta_sr": 0.008888888888888724,
+        "surpass_count": 6,
+        "tie_count": 1,
+        "below_count": 5,
+        "surpass_frac": 0.5,
+        "bootstrap_p_two_sided": 0.678,
+        "bootstrap_ci_low": -0.032784722222222264,
+        "bootstrap_ci_high": 0.05055555555555554,
+        "wilcoxon_p_two_sided": 0.8310546875
+      },
+      "task_avg_ode": {
+        "assembly-v3": 0.9899999999999999,
+        "basketball-v3": 0.20333333333333334,
+        "bin-picking-v3": 0.7333333333333334,
+        "box-close-v3": 0.8099999999999999,
+        "hammer-v3": 0.9766666666666666,
+        "peg-insert-side-v3": 1.0,
+        "pick-place-wall-v3": 0.9533333333333333,
+        "push-wall-v3": 1.0,
+        "reach-wall-v3": 0.8366666666666666,
+        "shelf-place-v3": 0.81,
+        "soccer-v3": 0.3766666666666667,
+        "sweep-into-v3": 0.8066666666666666
+      }
+    },
+    {
+      "exp_name": "fc_mopd_tdg",
+      "display_name": "FC-MOPD+ (TDG Dual, Ours)",
+      "n_seeds": 3,
+      "seeds": [
+        42,
+        43,
+        44
+      ],
+      "ode_mean": 78.16666666666667,
+      "ode_std": 1.0137937550497123,
+      "sde_mean": 79.47222222222223,
+      "sde_std": 2.1169509870286305,
+      "c0_ode": 88.66666666666667,
+      "c0_std": 2.673169155390902,
+      "c1_ode": 52.083333333333336,
+      "c1_std": 1.8763883748662837,
+      "c2_ode": 93.75,
+      "c2_std": 1.3228756555322927,
+      "mean_ep_chunks": 22.226944444444445,
+      "wall_clock_sec": 1155.0333333333333,
+      "vs_teacher": {
+        "n_tasks": 12,
+        "student_mean_sr": 0.7816666666666666,
+        "teacher_mean_sr": 0.7825000000000001,
+        "delta_sr": -0.0008333333333334636,
+        "surpass_count": 6,
+        "tie_count": 0,
+        "below_count": 6,
+        "surpass_frac": 0.5,
+        "bootstrap_p_two_sided": 0.9816,
+        "bootstrap_ci_low": -0.05972222222222227,
+        "bootstrap_ci_high": 0.05611111111111109,
+        "wilcoxon_p_two_sided": 0.9697265625
+      },
+      "task_avg_ode": {
+        "assembly-v3": 0.9666666666666667,
+        "basketball-v3": 0.24333333333333337,
+        "bin-picking-v3": 0.7533333333333333,
+        "box-close-v3": 0.7033333333333333,
+        "hammer-v3": 0.96,
+        "peg-insert-side-v3": 0.98,
+        "pick-place-wall-v3": 0.9766666666666666,
+        "push-wall-v3": 1.0,
+        "reach-wall-v3": 0.8833333333333333,
+        "shelf-place-v3": 0.8266666666666668,
+        "soccer-v3": 0.25666666666666665,
+        "sweep-into-v3": 0.83
+      }
+    },
+    {
+      "exp_name": "pure_rl",
+      "display_name": "Pure Flow-RL (No Teacher)",
+      "n_seeds": 3,
+      "seeds": [
+        42,
+        43,
+        44
+      ],
+      "ode_mean": 24.416666666666668,
+      "ode_std": 11.861176164276456,
+      "sde_mean": 24.555555555555554,
+      "sde_std": 12.13761752813373,
+      "c0_ode": 44.833333333333336,
+      "c0_std": 16.40185456993608,
+      "c1_ode": 19.666666666666668,
+      "c1_std": 14.560935180589649,
+      "c2_ode": 8.750000000000002,
+      "c2_std": 7.428828979051814,
+      "mean_ep_chunks": 35.0425,
+      "wall_clock_sec": 1916.4666666666665,
+      "vs_teacher": {
+        "n_tasks": 12,
+        "student_mean_sr": 0.24416666666666664,
+        "teacher_mean_sr": 0.7825000000000001,
+        "delta_sr": -0.5383333333333334,
+        "surpass_count": 0,
+        "tie_count": 0,
+        "below_count": 12,
+        "surpass_frac": 0.0,
+        "bootstrap_p_two_sided": 0.0,
+        "bootstrap_ci_low": -0.6930694444444444,
+        "bootstrap_ci_high": -0.38166666666666677,
+        "wilcoxon_p_two_sided": 0.00048828125
+      },
+      "task_avg_ode": {
+        "assembly-v3": 0.03666666666666667,
+        "basketball-v3": 0.06999999999999999,
+        "bin-picking-v3": 0.2866666666666667,
+        "box-close-v3": 0.3,
+        "hammer-v3": 0.5533333333333333,
+        "peg-insert-side-v3": 0.07333333333333333,
+        "pick-place-wall-v3": 0.13333333333333333,
+        "push-wall-v3": 0.25333333333333335,
+        "reach-wall-v3": 0.6866666666666666,
+        "shelf-place-v3": 0.10666666666666667,
+        "soccer-v3": 0.16333333333333333,
+        "sweep-into-v3": 0.26666666666666666
+      }
+    },
+    {
+      "exp_name": "seq_distill_rl",
+      "display_name": "Seq. Distill -> RL (Equal Budget)",
+      "n_seeds": 3,
+      "seeds": [
+        42,
+        43,
+        44
+      ],
+      "ode_mean": 35.361111111111114,
+      "ode_std": 9.465703198232926,
+      "sde_mean": 35.333333333333336,
+      "sde_std": 9.539392014169454,
+      "c0_ode": 52.833333333333336,
+      "c0_std": 25.428002936395405,
+      "c1_ode": 42.25,
+      "c1_std": 0.9013878188659964,
+      "c2_ode": 11.0,
+      "c2_std": 6.378675411086537,
+      "mean_ep_chunks": 32.34305555555555,
+      "wall_clock_sec": 1684.8333333333333,
+      "vs_teacher": {
+        "n_tasks": 12,
+        "student_mean_sr": 0.3536111111111111,
+        "teacher_mean_sr": 0.7825000000000001,
+        "delta_sr": -0.428888888888889,
+        "surpass_count": 1,
+        "tie_count": 0,
+        "below_count": 11,
+        "surpass_frac": 0.08333333333333333,
+        "bootstrap_p_two_sided": 0.0,
+        "bootstrap_ci_low": -0.6330625000000001,
+        "bootstrap_ci_high": -0.23305555555555554,
+        "wilcoxon_p_two_sided": 0.0009765625
+      },
+      "task_avg_ode": {
+        "assembly-v3": 0.0,
+        "basketball-v3": 0.10333333333333333,
+        "bin-picking-v3": 0.54,
+        "box-close-v3": 0.6166666666666667,
+        "hammer-v3": 0.3333333333333333,
+        "peg-insert-side-v3": 0.15666666666666665,
+        "pick-place-wall-v3": 0.09333333333333334,
+        "push-wall-v3": 0.82,
+        "reach-wall-v3": 0.3433333333333333,
+        "shelf-place-v3": 0.19000000000000003,
+        "soccer-v3": 0.3,
+        "sweep-into-v3": 0.7466666666666667
+      }
+    },
+    {
+      "exp_name": "A1_intra_only",
+      "display_name": "A1: Intra-Chunk Future KL Only",
+      "n_seeds": 3,
+      "seeds": [
+        42,
+        43,
+        44
+      ],
+      "ode_mean": 74.55555555555556,
+      "ode_std": 0.502309481111808,
+      "sde_mean": 75.41666666666667,
+      "sde_std": 1.3411230782859338,
+      "c0_ode": 83.25,
+      "c0_std": 5.5677643628300215,
+      "c1_ode": 48.583333333333336,
+      "c1_std": 0.3818813079129836,
+      "c2_ode": 91.83333333333333,
+      "c2_std": 4.474464586219599,
+      "mean_ep_chunks": 23.111944444444443,
+      "wall_clock_sec": 1207.5,
+      "vs_teacher": {
+        "n_tasks": 12,
+        "student_mean_sr": 0.7455555555555554,
+        "teacher_mean_sr": 0.7825000000000001,
+        "delta_sr": -0.03694444444444467,
+        "surpass_count": 5,
+        "tie_count": 1,
+        "below_count": 6,
+        "surpass_frac": 0.4166666666666667,
+        "bootstrap_p_two_sided": 0.249,
+        "bootstrap_ci_low": -0.10361111111111108,
+        "bootstrap_ci_high": 0.020277777777777742,
+        "wilcoxon_p_two_sided": 0.4130859375
+      },
+      "task_avg_ode": {
+        "assembly-v3": 0.89,
+        "basketball-v3": 0.22999999999999998,
+        "bin-picking-v3": 0.6499999999999999,
+        "box-close-v3": 0.7366666666666667,
+        "hammer-v3": 0.9333333333333332,
+        "peg-insert-side-v3": 0.9966666666666667,
+        "pick-place-wall-v3": 0.96,
+        "push-wall-v3": 0.9966666666666667,
+        "reach-wall-v3": 0.6633333333333334,
+        "shelf-place-v3": 0.8266666666666667,
+        "soccer-v3": 0.2966666666666667,
+        "sweep-into-v3": 0.7666666666666666
+      }
+    },
+    {
+      "exp_name": "A1_inter_only",
+      "display_name": "A1: Inter-Chunk Future KL Only",
+      "n_seeds": 3,
+      "seeds": [
+        42,
+        43,
+        44
+      ],
+      "ode_mean": 74.8611111111111,
+      "ode_std": 2.1736000177210646,
+      "sde_mean": 75.8611111111111,
+      "sde_std": 3.5554470469553676,
+      "c0_ode": 86.5,
+      "c0_std": 4.7696960070847245,
+      "c1_ode": 47.0,
+      "c1_std": 5.238081709939242,
+      "c2_ode": 91.08333333333333,
+      "c2_std": 0.5204164998665332,
+      "mean_ep_chunks": 23.02,
+      "wall_clock_sec": 1367.6666666666667,
+      "vs_teacher": {
+        "n_tasks": 12,
+        "student_mean_sr": 0.748611111111111,
+        "teacher_mean_sr": 0.7825000000000001,
+        "delta_sr": -0.03388888888888908,
+        "surpass_count": 3,
+        "tie_count": 1,
+        "below_count": 8,
+        "surpass_frac": 0.25,
+        "bootstrap_p_two_sided": 0.1087,
+        "bootstrap_ci_low": -0.07499999999999997,
+        "bootstrap_ci_high": 0.006666666666666648,
+        "wilcoxon_p_two_sided": 0.1748046875
+      },
+      "task_avg_ode": {
+        "assembly-v3": 0.9566666666666667,
+        "basketball-v3": 0.17333333333333334,
+        "bin-picking-v3": 0.6699999999999999,
+        "box-close-v3": 0.79,
+        "hammer-v3": 0.8799999999999999,
+        "peg-insert-side-v3": 0.9933333333333333,
+        "pick-place-wall-v3": 0.9466666666666667,
+        "push-wall-v3": 0.9899999999999999,
+        "reach-wall-v3": 0.8000000000000002,
+        "shelf-place-v3": 0.7466666666666667,
+        "soccer-v3": 0.27999999999999997,
+        "sweep-into-v3": 0.7566666666666667
+      }
+    },
+    {
+      "exp_name": "A1_no_timeout_boot",
+      "display_name": "A1: No Timeout Bootstrap",
+      "n_seeds": 3,
+      "seeds": [
+        42,
+        43,
+        44
+      ],
+      "ode_mean": 71.19444444444446,
+      "ode_std": 0.8910563851303,
+      "sde_mean": 71.36111111111113,
+      "sde_std": 0.6684005230842248,
+      "c0_ode": 76.25,
+      "c0_std": 4.769696007084728,
+      "c1_ode": 46.333333333333336,
+      "c1_std": 1.5275252316519465,
+      "c2_ode": 91.0,
+      "c2_std": 3.43693177121688,
+      "mean_ep_chunks": 23.75638888888889,
+      "wall_clock_sec": 1185.6666666666667,
+      "vs_teacher": {
+        "n_tasks": 12,
+        "student_mean_sr": 0.7119444444444444,
+        "teacher_mean_sr": 0.7825000000000001,
+        "delta_sr": -0.0705555555555557,
+        "surpass_count": 3,
+        "tie_count": 1,
+        "below_count": 8,
+        "surpass_frac": 0.25,
+        "bootstrap_p_two_sided": 0.0568,
+        "bootstrap_ci_low": -0.15166666666666664,
+        "bootstrap_ci_high": -0.0052777777777777745,
+        "wilcoxon_p_two_sided": 0.1015625
+      },
+      "task_avg_ode": {
+        "assembly-v3": 0.9733333333333333,
+        "basketball-v3": 0.20000000000000004,
+        "bin-picking-v3": 0.6566666666666667,
+        "box-close-v3": 0.5066666666666667,
+        "hammer-v3": 0.77,
+        "peg-insert-side-v3": 1.0,
+        "pick-place-wall-v3": 0.9333333333333332,
+        "push-wall-v3": 1.0,
+        "reach-wall-v3": 0.7733333333333334,
+        "shelf-place-v3": 0.7333333333333334,
+        "soccer-v3": 0.3233333333333333,
+        "sweep-into-v3": 0.6733333333333333
+      }
+    },
+    {
+      "exp_name": "A1_undamped_fut_kl",
+      "display_name": "A1: Undamped Future KL (Raw)",
+      "n_seeds": 3,
+      "seeds": [
+        42,
+        43,
+        44
+      ],
+      "ode_mean": 68.91666666666667,
+      "ode_std": 6.796649501367887,
+      "sde_mean": 70.1111111111111,
+      "sde_std": 6.693868117192813,
+      "c0_ode": 79.5,
+      "c0_std": 11.261105629555209,
+      "c1_ode": 47.583333333333336,
+      "c1_std": 1.1273124382057236,
+      "c2_ode": 79.66666666666667,
+      "c2_std": 10.29967637032025,
+      "mean_ep_chunks": 24.35694444444444,
+      "wall_clock_sec": 1191.1333333333334,
+      "vs_teacher": {
+        "n_tasks": 12,
+        "student_mean_sr": 0.6891666666666666,
+        "teacher_mean_sr": 0.7825000000000001,
+        "delta_sr": -0.09333333333333349,
+        "surpass_count": 3,
+        "tie_count": 0,
+        "below_count": 9,
+        "surpass_frac": 0.25,
+        "bootstrap_p_two_sided": 0.0068,
+        "bootstrap_ci_low": -0.16277777777777777,
+        "bootstrap_ci_high": -0.027222222222222245,
+        "wilcoxon_p_two_sided": 0.02099609375
+      },
+      "task_avg_ode": {
+        "assembly-v3": 0.68,
+        "basketball-v3": 0.16333333333333333,
+        "bin-picking-v3": 0.6766666666666667,
+        "box-close-v3": 0.7266666666666666,
+        "hammer-v3": 0.7566666666666667,
+        "peg-insert-side-v3": 0.9866666666666667,
+        "pick-place-wall-v3": 0.8066666666666666,
+        "push-wall-v3": 0.96,
+        "reach-wall-v3": 0.7366666666666667,
+        "shelf-place-v3": 0.7133333333333333,
+        "soccer-v3": 0.32,
+        "sweep-into-v3": 0.7433333333333333
+      }
+    },
+    {
+      "exp_name": "A1_myopic_dual",
+      "display_name": "A1: Myopic KL + Reversible Dual",
+      "n_seeds": 3,
+      "seeds": [
+        42,
+        43,
+        44
+      ],
+      "ode_mean": 80.11111111111113,
+      "ode_std": 2.7954990278687,
+      "sde_mean": 81.83333333333333,
+      "sde_std": 3.136921704119773,
+      "c0_ode": 90.58333333333333,
+      "c0_std": 2.0207259421636903,
+      "c1_ode": 56.0,
+      "c1_std": 6.514407110397695,
+      "c2_ode": 93.75,
+      "c2_std": 3.072051431861127,
+      "mean_ep_chunks": 21.671388888888888,
+      "wall_clock_sec": 1298.8999999999999,
+      "vs_teacher": {
+        "n_tasks": 12,
+        "student_mean_sr": 0.8011111111111111,
+        "teacher_mean_sr": 0.7825000000000001,
+        "delta_sr": 0.018611111111111023,
+        "surpass_count": 8,
+        "tie_count": 0,
+        "below_count": 4,
+        "surpass_frac": 0.6666666666666666,
+        "bootstrap_p_two_sided": 0.4549,
+        "bootstrap_ci_low": -0.028888888888888884,
+        "bootstrap_ci_high": 0.07028472222222211,
+        "wilcoxon_p_two_sided": 0.38037109375
+      },
+      "task_avg_ode": {
+        "assembly-v3": 0.9700000000000001,
+        "basketball-v3": 0.19999999999999998,
+        "bin-picking-v3": 0.8033333333333333,
+        "box-close-v3": 0.8033333333333333,
+        "hammer-v3": 0.9766666666666666,
+        "peg-insert-side-v3": 0.9933333333333333,
+        "pick-place-wall-v3": 0.9933333333333333,
+        "push-wall-v3": 1.0,
+        "reach-wall-v3": 0.8433333333333334,
+        "shelf-place-v3": 0.7933333333333333,
+        "soccer-v3": 0.4266666666666667,
+        "sweep-into-v3": 0.8099999999999999
+      }
+    },
+    {
+      "exp_name": "A2_unsupervised_tail3",
+      "display_name": "A2: Unsupervised Tail-3 ODE",
+      "n_seeds": 3,
+      "seeds": [
+        42,
+        43,
+        44
+      ],
+      "ode_mean": 32.05555555555556,
+      "ode_std": 6.900751435196773,
+      "sde_mean": 29.111111111111114,
+      "sde_std": 6.4819907207357055,
+      "c0_ode": 46.583333333333336,
+      "c0_std": 15.914485016277888,
+      "c1_ode": 25.666666666666668,
+      "c1_std": 10.912531023247235,
+      "c2_ode": 23.916666666666668,
+      "c2_std": 9.638248457750679,
+      "mean_ep_chunks": 33.33138888888889,
+      "wall_clock_sec": 1612.4333333333334,
+      "vs_teacher": {
+        "n_tasks": 12,
+        "student_mean_sr": 0.32055555555555554,
+        "teacher_mean_sr": 0.7825000000000001,
+        "delta_sr": -0.46194444444444455,
+        "surpass_count": 0,
+        "tie_count": 0,
+        "below_count": 12,
+        "surpass_frac": 0.0,
+        "bootstrap_p_two_sided": 0.0,
+        "bootstrap_ci_low": -0.6052847222222224,
+        "bootstrap_ci_high": -0.3252708333333334,
+        "wilcoxon_p_two_sided": 0.00048828125
+      },
+      "task_avg_ode": {
+        "assembly-v3": 0.09999999999999999,
+        "basketball-v3": 0.11,
+        "bin-picking-v3": 0.2833333333333333,
+        "box-close-v3": 0.38999999999999996,
+        "hammer-v3": 0.52,
+        "peg-insert-side-v3": 0.08,
+        "pick-place-wall-v3": 0.35999999999999993,
+        "push-wall-v3": 0.49333333333333335,
+        "reach-wall-v3": 0.45999999999999996,
+        "shelf-place-v3": 0.4166666666666667,
+        "soccer-v3": 0.12,
+        "sweep-into-v3": 0.5133333333333333
+      }
+    },
+    {
+      "exp_name": "A2_no_det_mse",
+      "display_name": "A2: No Terminal Det MSE",
+      "n_seeds": 3,
+      "seeds": [
+        42,
+        43,
+        44
+      ],
+      "ode_mean": 71.02777777777777,
+      "ode_std": 1.6921660456131065,
+      "sde_mean": 70.86111111111111,
+      "sde_std": 1.8490488045158489,
+      "c0_ode": 81.41666666666667,
+      "c0_std": 1.7736497211493956,
+      "c1_ode": 49.083333333333336,
+      "c1_std": 3.4125992049072154,
+      "c2_ode": 82.58333333333333,
+      "c2_std": 4.303583777891783,
+      "mean_ep_chunks": 23.769722222222217,
+      "wall_clock_sec": 1331.3,
+      "vs_teacher": {
+        "n_tasks": 12,
+        "student_mean_sr": 0.7102777777777778,
+        "teacher_mean_sr": 0.7825000000000001,
+        "delta_sr": -0.0722222222222223,
+        "surpass_count": 3,
+        "tie_count": 0,
+        "below_count": 9,
+        "surpass_frac": 0.25,
+        "bootstrap_p_two_sided": 0.0668,
+        "bootstrap_ci_low": -0.15527777777777776,
+        "bootstrap_ci_high": -0.001659722222222291,
+        "wilcoxon_p_two_sided": 0.17626953125
+      },
+      "task_avg_ode": {
+        "assembly-v3": 0.64,
+        "basketball-v3": 0.21666666666666667,
+        "bin-picking-v3": 0.6366666666666666,
+        "box-close-v3": 0.6233333333333334,
+        "hammer-v3": 0.94,
+        "peg-insert-side-v3": 0.9966666666666667,
+        "pick-place-wall-v3": 0.91,
+        "push-wall-v3": 0.9866666666666667,
+        "reach-wall-v3": 0.7066666666666667,
+        "shelf-place-v3": 0.7566666666666667,
+        "soccer-v3": 0.3766666666666667,
+        "sweep-into-v3": 0.7333333333333334
+      }
+    },
+    {
+      "exp_name": "A3_global_anneal",
+      "display_name": "A3: Global Anneal beta -> 0",
+      "n_seeds": 3,
+      "seeds": [
+        42,
+        43,
+        44
+      ],
+      "ode_mean": 73.3611111111111,
+      "ode_std": 2.0654790494468047,
+      "sde_mean": 75.97222222222223,
+      "sde_std": 1.748676748393005,
+      "c0_ode": 84.83333333333333,
+      "c0_std": 3.761094698798919,
+      "c1_ode": 45.25,
+      "c1_std": 6.062177826491074,
+      "c2_ode": 90.0,
+      "c2_std": 3.473110997362451,
+      "mean_ep_chunks": 23.30972222222222,
+      "wall_clock_sec": 1461.7,
+      "vs_teacher": {
+        "n_tasks": 12,
+        "student_mean_sr": 0.7336111111111111,
+        "teacher_mean_sr": 0.7825000000000001,
+        "delta_sr": -0.04888888888888898,
+        "surpass_count": 3,
+        "tie_count": 2,
+        "below_count": 7,
+        "surpass_frac": 0.25,
+        "bootstrap_p_two_sided": 0.0939,
+        "bootstrap_ci_low": -0.10972222222222223,
+        "bootstrap_ci_high": 0.0033333333333332993,
+        "wilcoxon_p_two_sided": 0.130859375
+      },
+      "task_avg_ode": {
+        "assembly-v3": 0.8566666666666666,
+        "basketball-v3": 0.22666666666666666,
+        "bin-picking-v3": 0.6266666666666666,
+        "box-close-v3": 0.62,
+        "hammer-v3": 0.9666666666666667,
+        "peg-insert-side-v3": 1.0,
+        "pick-place-wall-v3": 0.9499999999999998,
+        "push-wall-v3": 0.9899999999999999,
+        "reach-wall-v3": 0.8166666666666668,
+        "shelf-place-v3": 0.7933333333333333,
+        "soccer-v3": 0.2933333333333334,
+        "sweep-into-v3": 0.6633333333333333
+      }
+    },
+    {
+      "exp_name": "A3_monotone_dual",
+      "display_name": "A3: Monotone Dual (No Re-Tighten)",
+      "n_seeds": 3,
+      "seeds": [
+        42,
+        43,
+        44
+      ],
+      "ode_mean": 79.44444444444444,
+      "ode_std": 3.35030402158327,
+      "sde_mean": 79.66666666666667,
+      "sde_std": 3.7537018765183947,
+      "c0_ode": 93.58333333333333,
+      "c0_std": 1.701714821388517,
+      "c1_ode": 53.083333333333336,
+      "c1_std": 4.645786621588785,
+      "c2_ode": 91.66666666666667,
+      "c2_std": 5.131601439446876,
+      "mean_ep_chunks": 21.953611111111112,
+      "wall_clock_sec": 1528.2333333333333,
+      "vs_teacher": {
+        "n_tasks": 12,
+        "student_mean_sr": 0.7944444444444443,
+        "teacher_mean_sr": 0.7825000000000001,
+        "delta_sr": 0.011944444444444202,
+        "surpass_count": 6,
+        "tie_count": 0,
+        "below_count": 6,
+        "surpass_frac": 0.5,
+        "bootstrap_p_two_sided": 0.6027,
+        "bootstrap_ci_low": -0.03167361111111115,
+        "bootstrap_ci_high": 0.05749999999999995,
+        "wilcoxon_p_two_sided": 0.791015625
+      },
+      "task_avg_ode": {
+        "assembly-v3": 0.8633333333333333,
+        "basketball-v3": 0.19000000000000003,
+        "bin-picking-v3": 0.7433333333333333,
+        "box-close-v3": 0.9,
+        "hammer-v3": 0.9533333333333333,
+        "peg-insert-side-v3": 0.9933333333333333,
+        "pick-place-wall-v3": 0.98,
+        "push-wall-v3": 0.9966666666666667,
+        "reach-wall-v3": 0.8933333333333332,
+        "shelf-place-v3": 0.83,
+        "soccer-v3": 0.35333333333333333,
+        "sweep-into-v3": 0.8366666666666666
+      }
+    },
+    {
+      "exp_name": "A3_wk_in_ppo",
+      "display_name": "A3: Coupled w_k in PPO (Broken)",
+      "n_seeds": 3,
+      "seeds": [
+        42,
+        43,
+        44
+      ],
+      "ode_mean": 77.58333333333333,
+      "ode_std": 2.425272035142538,
+      "sde_mean": 77.5,
+      "sde_std": 2.1666666666666643,
+      "c0_ode": 88.91666666666667,
+      "c0_std": 2.504163200219453,
+      "c1_ode": 50.916666666666664,
+      "c1_std": 5.875443245690773,
+      "c2_ode": 92.91666666666667,
+      "c2_std": 0.5204164998665332,
+      "mean_ep_chunks": 22.293888888888887,
+      "wall_clock_sec": 1361.2,
+      "vs_teacher": {
+        "n_tasks": 12,
+        "student_mean_sr": 0.7758333333333333,
+        "teacher_mean_sr": 0.7825000000000001,
+        "delta_sr": -0.006666666666666821,
+        "surpass_count": 5,
+        "tie_count": 1,
+        "below_count": 6,
+        "surpass_frac": 0.4166666666666667,
+        "bootstrap_p_two_sided": 0.8045,
+        "bootstrap_ci_low": -0.057499999999999975,
+        "bootstrap_ci_high": 0.0463888888888889,
+        "wilcoxon_p_two_sided": 0.7646484375
+      },
+      "task_avg_ode": {
+        "assembly-v3": 0.9833333333333334,
+        "basketball-v3": 0.22333333333333336,
+        "bin-picking-v3": 0.75,
+        "box-close-v3": 0.7833333333333333,
+        "hammer-v3": 0.9366666666666666,
+        "peg-insert-side-v3": 1.0,
+        "pick-place-wall-v3": 0.9466666666666667,
+        "push-wall-v3": 1.0,
+        "reach-wall-v3": 0.8366666666666668,
+        "shelf-place-v3": 0.7866666666666666,
+        "soccer-v3": 0.24666666666666667,
+        "sweep-into-v3": 0.8166666666666668
+      }
+    },
+    {
+      "exp_name": "A4_ddpm_cps",
+      "display_name": "A4: DDPM-CPS (eta=0.25)",
+      "n_seeds": 3,
+      "seeds": [
+        42,
+        43,
+        44
+      ],
+      "ode_mean": 74.72222222222221,
+      "ode_std": 3.0291790844923443,
+      "sde_mean": 77.72222222222223,
+      "sde_std": 2.9111058100036566,
+      "c0_ode": 88.0,
+      "c0_std": 2.75,
+      "c1_ode": 47.333333333333336,
+      "c1_std": 2.2407216099581273,
+      "c2_ode": 88.83333333333333,
+      "c2_std": 8.129165598838133,
+      "mean_ep_chunks": 22.946388888888887,
+      "wall_clock_sec": 1200.3333333333333,
+      "vs_teacher": {
+        "n_tasks": 12,
+        "student_mean_sr": 0.7472222222222222,
+        "teacher_mean_sr": 0.7825000000000001,
+        "delta_sr": -0.03527777777777785,
+        "surpass_count": 4,
+        "tie_count": 0,
+        "below_count": 8,
+        "surpass_frac": 0.3333333333333333,
+        "bootstrap_p_two_sided": 0.1077,
+        "bootstrap_ci_low": -0.07861111111111112,
+        "bootstrap_ci_high": 0.007229166666666584,
+        "wilcoxon_p_two_sided": 0.17626953125
+      },
+      "task_avg_ode": {
+        "assembly-v3": 0.8766666666666666,
+        "basketball-v3": 0.20666666666666667,
+        "bin-picking-v3": 0.6633333333333334,
+        "box-close-v3": 0.7466666666666666,
+        "hammer-v3": 0.9466666666666667,
+        "peg-insert-side-v3": 0.9933333333333333,
+        "pick-place-wall-v3": 0.9666666666666667,
+        "push-wall-v3": 1.0,
+        "reach-wall-v3": 0.8266666666666667,
+        "shelf-place-v3": 0.7166666666666667,
+        "soccer-v3": 0.30333333333333334,
+        "sweep-into-v3": 0.7200000000000001
+      }
+    },
+    {
+      "exp_name": "A4_flow_sde",
+      "display_name": "A4: Euler-Maruyama Flow-SDE",
+      "n_seeds": 3,
+      "seeds": [
+        42,
+        43,
+        44
+      ],
+      "ode_mean": 77.41666666666667,
+      "ode_std": 2.803767306876791,
+      "sde_mean": 76.41666666666667,
+      "sde_std": 2.7436796055257253,
+      "c0_ode": 89.83333333333333,
+      "c0_std": 2.3629078131263044,
+      "c1_ode": 52.75,
+      "c1_std": 1.5206906325745566,
+      "c2_ode": 89.66666666666667,
+      "c2_std": 5.90726953281576,
+      "mean_ep_chunks": 22.365833333333338,
+      "wall_clock_sec": 1349.2333333333333,
+      "vs_teacher": {
+        "n_tasks": 12,
+        "student_mean_sr": 0.7741666666666666,
+        "teacher_mean_sr": 0.7825000000000001,
+        "delta_sr": -0.008333333333333526,
+        "surpass_count": 5,
+        "tie_count": 1,
+        "below_count": 6,
+        "surpass_frac": 0.4166666666666667,
+        "bootstrap_p_two_sided": 0.7205,
+        "bootstrap_ci_low": -0.05333333333333338,
+        "bootstrap_ci_high": 0.038611111111111096,
+        "wilcoxon_p_two_sided": 0.6376953125
+      },
+      "task_avg_ode": {
+        "assembly-v3": 0.8833333333333333,
+        "basketball-v3": 0.21666666666666665,
+        "bin-picking-v3": 0.7366666666666667,
+        "box-close-v3": 0.8233333333333333,
+        "hammer-v3": 0.9400000000000001,
+        "peg-insert-side-v3": 0.9899999999999999,
+        "pick-place-wall-v3": 0.8966666666666666,
+        "push-wall-v3": 0.9899999999999999,
+        "reach-wall-v3": 0.84,
+        "shelf-place-v3": 0.8166666666666668,
+        "soccer-v3": 0.3933333333333333,
+        "sweep-into-v3": 0.7633333333333333
+      }
+    },
+    {
+      "exp_name": "A4_const_noise",
+      "display_name": "A4: Constant Noise SDE",
+      "n_seeds": 3,
+      "seeds": [
+        42,
+        43,
+        44
+      ],
+      "ode_mean": 76.36111111111111,
+      "ode_std": 1.001156738385554,
+      "sde_mean": 79.36111111111113,
+      "sde_std": 1.496137001055024,
+      "c0_ode": 86.16666666666667,
+      "c0_std": 1.7559422921421164,
+      "c1_ode": 51.916666666666664,
+      "c1_std": 3.0855847635956013,
+      "c2_ode": 91.0,
+      "c2_std": 2.1360009363293826,
+      "mean_ep_chunks": 22.769444444444442,
+      "wall_clock_sec": 1155.8666666666668,
+      "vs_teacher": {
+        "n_tasks": 12,
+        "student_mean_sr": 0.763611111111111,
+        "teacher_mean_sr": 0.7825000000000001,
+        "delta_sr": -0.018888888888889066,
+        "surpass_count": 5,
+        "tie_count": 1,
+        "below_count": 6,
+        "surpass_frac": 0.4166666666666667,
+        "bootstrap_p_two_sided": 0.4162,
+        "bootstrap_ci_low": -0.06583333333333331,
+        "bootstrap_ci_high": 0.025277777777777774,
+        "wilcoxon_p_two_sided": 0.51953125
+      },
+      "task_avg_ode": {
+        "assembly-v3": 0.93,
+        "basketball-v3": 0.23,
+        "bin-picking-v3": 0.6933333333333334,
+        "box-close-v3": 0.77,
+        "hammer-v3": 0.88,
+        "peg-insert-side-v3": 1.0,
+        "pick-place-wall-v3": 0.9566666666666667,
+        "push-wall-v3": 0.9933333333333333,
+        "reach-wall-v3": 0.8033333333333333,
+        "shelf-place-v3": 0.7533333333333333,
+        "soccer-v3": 0.39666666666666667,
+        "sweep-into-v3": 0.7566666666666667
+      }
+    },
+    {
+      "exp_name": "A4_clipped_weight",
+      "display_name": "A4: Clipped KL Weight",
+      "n_seeds": 3,
+      "seeds": [
+        42,
+        43,
+        44
+      ],
+      "ode_mean": 78.27777777777779,
+      "ode_std": 3.075816663611165,
+      "sde_mean": 78.75,
+      "sde_std": 3.214550253664316,
+      "c0_ode": 88.91666666666667,
+      "c0_std": 3.891764809611879,
+      "c1_ode": 53.25,
+      "c1_std": 6.00520607473216,
+      "c2_ode": 92.66666666666667,
+      "c2_std": 1.3768926368215182,
+      "mean_ep_chunks": 22.206944444444442,
+      "wall_clock_sec": 1156.2,
+      "vs_teacher": {
+        "n_tasks": 12,
+        "student_mean_sr": 0.7827777777777779,
+        "teacher_mean_sr": 0.7825000000000001,
+        "delta_sr": 0.0002777777777778212,
+        "surpass_count": 7,
+        "tie_count": 0,
+        "below_count": 5,
+        "surpass_frac": 0.5833333333333334,
+        "bootstrap_p_two_sided": 0.9944,
+        "bootstrap_ci_low": -0.05056249999999999,
+        "bootstrap_ci_high": 0.0452777777777778,
+        "wilcoxon_p_two_sided": 0.7333984375
+      },
+      "task_avg_ode": {
+        "assembly-v3": 0.96,
+        "basketball-v3": 0.27999999999999997,
+        "bin-picking-v3": 0.6766666666666667,
+        "box-close-v3": 0.8166666666666668,
+        "hammer-v3": 0.9833333333333334,
+        "peg-insert-side-v3": 0.9833333333333334,
+        "pick-place-wall-v3": 0.9633333333333333,
+        "push-wall-v3": 0.9966666666666667,
+        "reach-wall-v3": 0.7599999999999999,
+        "shelf-place-v3": 0.8000000000000002,
+        "soccer-v3": 0.38666666666666666,
+        "sweep-into-v3": 0.7866666666666667
+      }
+    }
+  ],
+  "pairwise_tests": {
+    "fc_mopd_full_vs_G1_velocity_mopd": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": 4.138888888888889,
+        "ci_low": 0.05555555555555555,
+        "ci_high": 8.833333333333334,
+        "p_one_sided": 0.0414,
+        "p_two_sided": 0.065
+      },
+      "wilcoxon": {
+        "stat": 93.5,
+        "p_two_sided": 0.006451543420553207,
+        "n_nonzero": 29
+      }
+    },
+    "fc_mopd_full_vs_G2_mopd_env_ppo": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": 2.0277777777777777,
+        "ci_low": -0.6666666666666665,
+        "ci_high": 4.777777777777778,
+        "p_one_sided": 0.0749,
+        "p_two_sided": 0.1471
+      },
+      "wilcoxon": {
+        "stat": 132.5,
+        "p_two_sided": 0.1854744255542755,
+        "n_nonzero": 27
+      }
+    },
+    "fc_mopd_full_vs_G4_reopd": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": 11.11111111111111,
+        "ci_low": 5.944444444444445,
+        "ci_high": 16.88888888888889,
+        "p_one_sided": 0.0001,
+        "p_two_sided": 0.0001
+      },
+      "wilcoxon": {
+        "stat": 88.0,
+        "p_two_sided": 0.00016353768296539783,
+        "n_nonzero": 34
+      }
+    },
+    "fc_mopd_full_vs_pure_rl": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": 54.72222222222222,
+        "ci_low": 43.55555555555556,
+        "ci_high": 65.61111111111111,
+        "p_one_sided": 0.0,
+        "p_two_sided": 0.0
+      },
+      "wilcoxon": {
+        "stat": 0.0,
+        "p_two_sided": 2.9103830456733704e-11,
+        "n_nonzero": 36
+      }
+    },
+    "fc_mopd_full_vs_seq_distill_rl": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": 43.77777777777778,
+        "ci_low": 31.27777777777778,
+        "ci_high": 56.583333333333336,
+        "p_one_sided": 0.0,
+        "p_two_sided": 0.0
+      },
+      "wilcoxon": {
+        "stat": 7.5,
+        "p_two_sided": 1.4551915228366852e-09,
+        "n_nonzero": 35
+      }
+    },
+    "fc_mopd_full_vs_A1_intra_only": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": 4.583333333333333,
+        "ci_low": 1.3888888888888888,
+        "ci_high": 7.861111111111111,
+        "p_one_sided": 0.0029,
+        "p_two_sided": 0.0048
+      },
+      "wilcoxon": {
+        "stat": 127.5,
+        "p_two_sided": 0.0099095250479877,
+        "n_nonzero": 32
+      }
+    },
+    "fc_mopd_full_vs_A1_inter_only": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": 4.277777777777778,
+        "ci_low": 2.1944444444444446,
+        "ci_high": 6.416666666666667,
+        "p_one_sided": 0.0,
+        "p_two_sided": 0.0
+      },
+      "wilcoxon": {
+        "stat": 71.0,
+        "p_two_sided": 6.846548058092594e-05,
+        "n_nonzero": 33
+      }
+    },
+    "fc_mopd_full_vs_A1_no_timeout_boot": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": 7.944444444444445,
+        "ci_low": 4.277777777777778,
+        "ci_high": 12.389583333333324,
+        "p_one_sided": 0.0007,
+        "p_two_sided": 0.0007
+      },
+      "wilcoxon": {
+        "stat": 22.0,
+        "p_two_sided": 3.993511199951172e-06,
+        "n_nonzero": 28
+      }
+    },
+    "fc_mopd_full_vs_A1_undamped_fut_kl": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": 10.222222222222221,
+        "ci_low": 6.416666666666667,
+        "ci_high": 15.13888888888889,
+        "p_one_sided": 0.0,
+        "p_two_sided": 0.0
+      },
+      "wilcoxon": {
+        "stat": 16.5,
+        "p_two_sided": 2.4097971618175507e-08,
+        "n_nonzero": 34
+      }
+    },
+    "fc_mopd_full_vs_A1_myopic_dual": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": -0.9722222222222222,
+        "ci_low": -3.2222222222222223,
+        "ci_high": 1.0833333333333333,
+        "p_one_sided": 0.8153,
+        "p_two_sided": 0.3823
+      },
+      "wilcoxon": {
+        "stat": 191.5,
+        "p_two_sided": 0.7965622618794441,
+        "n_nonzero": 28
+      }
+    },
+    "fc_mopd_full_vs_A2_unsupervised_tail3": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": 47.083333333333336,
+        "ci_low": 37.75,
+        "ci_high": 56.55624999999999,
+        "p_one_sided": 0.0,
+        "p_two_sided": 0.0
+      },
+      "wilcoxon": {
+        "stat": 0.0,
+        "p_two_sided": 5.820766091346741e-11,
+        "n_nonzero": 35
+      }
+    },
+    "fc_mopd_full_vs_A2_no_det_mse": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": 8.11111111111111,
+        "ci_low": 4.027083333333334,
+        "ci_high": 12.777777777777779,
+        "p_one_sided": 0.0009,
+        "p_two_sided": 0.0009
+      },
+      "wilcoxon": {
+        "stat": 59.0,
+        "p_two_sided": 0.0001528710126876831,
+        "n_nonzero": 30
+      }
+    },
+    "fc_mopd_full_vs_A3_global_anneal": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": 5.777777777777778,
+        "ci_low": 2.5277777777777772,
+        "ci_high": 9.472222222222221,
+        "p_one_sided": 0.0017,
+        "p_two_sided": 0.0017
+      },
+      "wilcoxon": {
+        "stat": 88.5,
+        "p_two_sided": 0.0023674946278333664,
+        "n_nonzero": 30
+      }
+    },
+    "fc_mopd_full_vs_A3_monotone_dual": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": -0.3055555555555556,
+        "ci_low": -3.6666666666666665,
+        "ci_high": 3.2777777777777777,
+        "p_one_sided": 0.5655,
+        "p_two_sided": 0.8672
+      },
+      "wilcoxon": {
+        "stat": 231.0,
+        "p_two_sided": 0.5483431480824947,
+        "n_nonzero": 32
+      }
+    },
+    "fc_mopd_full_vs_A3_wk_in_ppo": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": 1.5555555555555556,
+        "ci_low": -0.4166666666666667,
+        "ci_high": 3.7222222222222223,
+        "p_one_sided": 0.08,
+        "p_two_sided": 0.1468
+      },
+      "wilcoxon": {
+        "stat": 126.5,
+        "p_two_sided": 0.2269585132598877,
+        "n_nonzero": 26
+      }
+    },
+    "fc_mopd_full_vs_A4_ddpm_cps": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": 4.416666666666667,
+        "ci_low": 1.75,
+        "ci_high": 7.416666666666667,
+        "p_one_sided": 0.0021,
+        "p_two_sided": 0.0024
+      },
+      "wilcoxon": {
+        "stat": 79.0,
+        "p_two_sided": 0.003738619387149811,
+        "n_nonzero": 28
+      }
+    },
+    "fc_mopd_full_vs_A4_flow_sde": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": 1.7222222222222223,
+        "ci_low": -1.0,
+        "ci_high": 4.527777777777778,
+        "p_one_sided": 0.1138,
+        "p_two_sided": 0.2249
+      },
+      "wilcoxon": {
+        "stat": 193.0,
+        "p_two_sided": 0.12108809174969792,
+        "n_nonzero": 33
+      }
+    },
+    "fc_mopd_full_vs_A4_const_noise": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": 2.7777777777777777,
+        "ci_low": -0.05555555555555555,
+        "ci_high": 5.555555555555555,
+        "p_one_sided": 0.0253,
+        "p_two_sided": 0.0533
+      },
+      "wilcoxon": {
+        "stat": 128.5,
+        "p_two_sided": 0.01869285199791193,
+        "n_nonzero": 31
+      }
+    },
+    "fc_mopd_full_vs_A4_clipped_weight": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": 0.8611111111111112,
+        "ci_low": -2.0833333333333335,
+        "ci_high": 3.5006944444444343,
+        "p_one_sided": 0.2905,
+        "p_two_sided": 0.5592
+      },
+      "wilcoxon": {
+        "stat": 177.0,
+        "p_two_sided": 0.16942174453288317,
+        "n_nonzero": 31
+      }
+    },
+    "fc_mopd_full_vs_teachers": {
+      "n_pairs": 36,
+      "bootstrap": {
+        "diff_mean": 0.8888888888888883,
+        "ci_low": -2.1388888888888897,
+        "ci_high": 3.805555555555555,
+        "p_one_sided": 0.2843,
+        "p_two_sided": 0.5556
+      },
+      "wilcoxon": {
+        "stat": 200.0,
+        "p_two_sided": 0.2386409710161388,
+        "n_nonzero": 32
+      }
+    },
+    "fc_mopd_tdg_vs_G1_velocity_mopd": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": 3.1666666666666665,
+        "ci_low": -0.2777777777777778,
+        "ci_high": 6.861111111111111,
+        "p_one_sided": 0.0473,
+        "p_two_sided": 0.0832
+      },
+      "wilcoxon": {
+        "stat": 171.0,
+        "p_two_sided": 0.13531039096415043,
+        "n_nonzero": 31
+      }
+    },
+    "fc_mopd_tdg_vs_G2_mopd_env_ppo": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": 1.0555555555555558,
+        "ci_low": -2.4444444444444446,
+        "ci_high": 4.611111111111111,
+        "p_one_sided": 0.287,
+        "p_two_sided": 0.5659
+      },
+      "wilcoxon": {
+        "stat": 230.0,
+        "p_two_sided": 0.7352173123508692,
+        "n_nonzero": 31
+      }
+    },
+    "fc_mopd_tdg_vs_G4_reopd": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": 10.13888888888889,
+        "ci_low": 4.360416666666667,
+        "ci_high": 16.222916666666656,
+        "p_one_sided": 0.0005,
+        "p_two_sided": 0.0008
+      },
+      "wilcoxon": {
+        "stat": 115.0,
+        "p_two_sided": 0.0012807671446353197,
+        "n_nonzero": 34
+      }
+    },
+    "fc_mopd_tdg_vs_pure_rl": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": 53.75,
+        "ci_low": 42.859722222222224,
+        "ci_high": 64.80555555555556,
+        "p_one_sided": 0.0,
+        "p_two_sided": 0.0
+      },
+      "wilcoxon": {
+        "stat": 1.0,
+        "p_two_sided": 5.820766091346741e-11,
+        "n_nonzero": 36
+      }
+    },
+    "fc_mopd_tdg_vs_seq_distill_rl": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": 42.80555555555556,
+        "ci_low": 30.055555555555557,
+        "ci_high": 55.94444444444444,
+        "p_one_sided": 0.0,
+        "p_two_sided": 0.0
+      },
+      "wilcoxon": {
+        "stat": 31.0,
+        "p_two_sided": 6.912159733474255e-08,
+        "n_nonzero": 36
+      }
+    },
+    "fc_mopd_tdg_vs_A1_intra_only": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": 3.611111111111111,
+        "ci_low": 0.7222222222222222,
+        "ci_high": 6.75,
+        "p_one_sided": 0.0121,
+        "p_two_sided": 0.0194
+      },
+      "wilcoxon": {
+        "stat": 170.5,
+        "p_two_sided": 0.05058561568148434,
+        "n_nonzero": 33
+      }
+    },
+    "fc_mopd_tdg_vs_A1_inter_only": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": 3.3055555555555554,
+        "ci_low": 0.5277777777777778,
+        "ci_high": 6.111805555555545,
+        "p_one_sided": 0.01,
+        "p_two_sided": 0.0191
+      },
+      "wilcoxon": {
+        "stat": 167.0,
+        "p_two_sided": 0.014366292743943632,
+        "n_nonzero": 35
+      }
+    },
+    "fc_mopd_tdg_vs_A1_no_timeout_boot": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": 6.972222222222222,
+        "ci_low": 3.5555555555555554,
+        "ci_high": 10.63888888888889,
+        "p_one_sided": 0.0001,
+        "p_two_sided": 0.0001
+      },
+      "wilcoxon": {
+        "stat": 67.5,
+        "p_two_sided": 0.0003800932317972183,
+        "n_nonzero": 30
+      }
+    },
+    "fc_mopd_tdg_vs_A1_undamped_fut_kl": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": 9.25,
+        "ci_low": 4.416666666666667,
+        "ci_high": 14.75,
+        "p_one_sided": 0.0012,
+        "p_two_sided": 0.0012
+      },
+      "wilcoxon": {
+        "stat": 108.0,
+        "p_two_sided": 0.0004121505771763623,
+        "n_nonzero": 35
+      }
+    },
+    "fc_mopd_tdg_vs_A1_myopic_dual": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": -1.9444444444444444,
+        "ci_low": -4.945138888888889,
+        "ci_high": 0.7222222222222219,
+        "p_one_sided": 0.9118,
+        "p_two_sided": 0.1729
+      },
+      "wilcoxon": {
+        "stat": 215.5,
+        "p_two_sided": 0.3694013226777315,
+        "n_nonzero": 32
+      }
+    },
+    "fc_mopd_tdg_vs_A2_unsupervised_tail3": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": 46.111111111111114,
+        "ci_low": 37.02777777777778,
+        "ci_high": 55.38958333333332,
+        "p_one_sided": 0.0,
+        "p_two_sided": 0.0
+      },
+      "wilcoxon": {
+        "stat": 1.0,
+        "p_two_sided": 5.820766091346741e-11,
+        "n_nonzero": 36
+      }
+    },
+    "fc_mopd_tdg_vs_A2_no_det_mse": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": 7.138888888888889,
+        "ci_low": 2.6944444444444446,
+        "ci_high": 11.63888888888889,
+        "p_one_sided": 0.0012,
+        "p_two_sided": 0.0017
+      },
+      "wilcoxon": {
+        "stat": 128.0,
+        "p_two_sided": 0.002999473363161087,
+        "n_nonzero": 34
+      }
+    },
+    "fc_mopd_tdg_vs_A3_global_anneal": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": 4.805555555555555,
+        "ci_low": 2.111111111111111,
+        "ci_high": 7.584027777777767,
+        "p_one_sided": 0.0007,
+        "p_two_sided": 0.0008
+      },
+      "wilcoxon": {
+        "stat": 81.0,
+        "p_two_sided": 0.0012321043759584427,
+        "n_nonzero": 30
+      }
+    },
+    "fc_mopd_tdg_vs_A3_monotone_dual": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": -1.2777777777777777,
+        "ci_low": -4.8062499999999995,
+        "ci_high": 2.4722222222222223,
+        "p_one_sided": 0.7526,
+        "p_two_sided": 0.4991
+      },
+      "wilcoxon": {
+        "stat": 216.0,
+        "p_two_sided": 0.25653275568038225,
+        "n_nonzero": 33
+      }
+    },
+    "fc_mopd_tdg_vs_A3_wk_in_ppo": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": 0.5833333333333334,
+        "ci_low": -2.138888888888889,
+        "ci_high": 3.2777777777777777,
+        "p_one_sided": 0.345,
+        "p_two_sided": 0.6847
+      },
+      "wilcoxon": {
+        "stat": 204.0,
+        "p_two_sided": 0.5698575973510742,
+        "n_nonzero": 30
+      }
+    },
+    "fc_mopd_tdg_vs_A4_ddpm_cps": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": 3.4444444444444446,
+        "ci_low": 0.05555555555555555,
+        "ci_high": 7.166666666666667,
+        "p_one_sided": 0.0341,
+        "p_two_sided": 0.0564
+      },
+      "wilcoxon": {
+        "stat": 146.5,
+        "p_two_sided": 0.0803273618221283,
+        "n_nonzero": 30
+      }
+    },
+    "fc_mopd_tdg_vs_A4_flow_sde": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": 0.75,
+        "ci_low": -2.3055555555555554,
+        "ci_high": 3.7777777777777777,
+        "p_one_sided": 0.316,
+        "p_two_sided": 0.6354
+      },
+      "wilcoxon": {
+        "stat": 272.0,
+        "p_two_sided": 0.6729288285132498,
+        "n_nonzero": 34
+      }
+    },
+    "fc_mopd_tdg_vs_A4_const_noise": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": 1.8055555555555556,
+        "ci_low": -1.0833333333333333,
+        "ci_high": 4.583333333333333,
+        "p_one_sided": 0.1108,
+        "p_two_sided": 0.2192
+      },
+      "wilcoxon": {
+        "stat": 179.0,
+        "p_two_sided": 0.1820761300623417,
+        "n_nonzero": 31
+      }
+    },
+    "fc_mopd_tdg_vs_A4_clipped_weight": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": -0.1111111111111111,
+        "ci_low": -2.9722222222222223,
+        "ci_high": 2.7222222222222223,
+        "p_one_sided": 0.5465,
+        "p_two_sided": 0.9433
+      },
+      "wilcoxon": {
+        "stat": 251.0,
+        "p_two_sided": 0.8176742987707257,
+        "n_nonzero": 32
+      }
+    },
+    "fc_mopd_tdg_vs_teachers": {
+      "n_pairs": 36,
+      "bootstrap": {
+        "diff_mean": -0.08333333333333393,
+        "ci_low": -3.6666666666666665,
+        "ci_high": 3.4729166666666567,
+        "p_one_sided": 0.5181,
+        "p_two_sided": 0.971
+      },
+      "wilcoxon": {
+        "stat": 261.5,
+        "p_two_sided": 0.9779350669123232,
+        "n_nonzero": 32
+      }
+    },
+    "G3_fc_mopd_fixed_vs_G1_velocity_mopd": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": 1.8888888888888888,
+        "ci_low": -2.0277777777777777,
+        "ci_high": 7.083333333333333,
+        "p_one_sided": 0.2003,
+        "p_two_sided": 0.4238
+      },
+      "wilcoxon": {
+        "stat": 216.0,
+        "p_two_sided": 0.7456546742469072,
+        "n_nonzero": 30
+      }
+    },
+    "G3_fc_mopd_fixed_vs_G2_mopd_env_ppo": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": -0.22222222222222213,
+        "ci_low": -3.25,
+        "ci_high": 3.0555555555555554,
+        "p_one_sided": 0.5552,
+        "p_two_sided": 0.8996
+      },
+      "wilcoxon": {
+        "stat": 210.5,
+        "p_two_sided": 0.6554384250193834,
+        "n_nonzero": 30
+      }
+    },
+    "G3_fc_mopd_fixed_vs_G4_reopd": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": 8.86111111111111,
+        "ci_low": 3.861111111111111,
+        "ci_high": 14.472222222222221,
+        "p_one_sided": 0.0011,
+        "p_two_sided": 0.0012
+      },
+      "wilcoxon": {
+        "stat": 119.0,
+        "p_two_sided": 0.003112601116299629,
+        "n_nonzero": 33
+      }
+    },
+    "G3_fc_mopd_fixed_vs_pure_rl": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": 52.47222222222222,
+        "ci_low": 41.666666666666664,
+        "ci_high": 63.333333333333336,
+        "p_one_sided": 0.0,
+        "p_two_sided": 0.0
+      },
+      "wilcoxon": {
+        "stat": 0.0,
+        "p_two_sided": 2.9103830456733704e-11,
+        "n_nonzero": 36
+      }
+    },
+    "G3_fc_mopd_fixed_vs_seq_distill_rl": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": 41.52777777777778,
+        "ci_low": 28.693749999999998,
+        "ci_high": 54.472916666666656,
+        "p_one_sided": 0.0,
+        "p_two_sided": 0.0
+      },
+      "wilcoxon": {
+        "stat": 34.5,
+        "p_two_sided": 1.2543750926852226e-07,
+        "n_nonzero": 36
+      }
+    },
+    "G3_fc_mopd_fixed_vs_A1_intra_only": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": 2.3333333333333335,
+        "ci_low": -1.0833333333333333,
+        "ci_high": 6.083333333333333,
+        "p_one_sided": 0.1059,
+        "p_two_sided": 0.2035
+      },
+      "wilcoxon": {
+        "stat": 251.0,
+        "p_two_sided": 0.6088165012188256,
+        "n_nonzero": 33
+      }
+    },
+    "G3_fc_mopd_fixed_vs_A1_inter_only": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": 2.0277777777777777,
+        "ci_low": -0.5277777777777778,
+        "ci_high": 4.722222222222222,
+        "p_one_sided": 0.0701,
+        "p_two_sided": 0.1334
+      },
+      "wilcoxon": {
+        "stat": 173.5,
+        "p_two_sided": 0.15165852662175894,
+        "n_nonzero": 31
+      }
+    },
+    "G3_fc_mopd_fixed_vs_A1_no_timeout_boot": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": 5.694444444444445,
+        "ci_low": 1.75,
+        "ci_high": 9.88888888888889,
+        "p_one_sided": 0.0045,
+        "p_two_sided": 0.0064
+      },
+      "wilcoxon": {
+        "stat": 90.0,
+        "p_two_sided": 0.016190022230148315,
+        "n_nonzero": 27
+      }
+    },
+    "G3_fc_mopd_fixed_vs_A1_undamped_fut_kl": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": 7.972222222222222,
+        "ci_low": 3.4166666666666665,
+        "ci_high": 13.416666666666666,
+        "p_one_sided": 0.0027,
+        "p_two_sided": 0.0027
+      },
+      "wilcoxon": {
+        "stat": 117.0,
+        "p_two_sided": 0.001467796042561531,
+        "n_nonzero": 34
+      }
+    },
+    "G3_fc_mopd_fixed_vs_A1_myopic_dual": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": -3.2222222222222223,
+        "ci_low": -6.361111111111111,
+        "ci_high": -2.911251486795573e-16,
+        "p_one_sided": 0.9787,
+        "p_two_sided": 0.0474
+      },
+      "wilcoxon": {
+        "stat": 135.0,
+        "p_two_sided": 0.02600933238863945,
+        "n_nonzero": 31
+      }
+    },
+    "G3_fc_mopd_fixed_vs_A2_unsupervised_tail3": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": 44.833333333333336,
+        "ci_low": 35.833333333333336,
+        "ci_high": 54.25,
+        "p_one_sided": 0.0,
+        "p_two_sided": 0.0
+      },
+      "wilcoxon": {
+        "stat": 0.0,
+        "p_two_sided": 2.9103830456733704e-11,
+        "n_nonzero": 36
+      }
+    },
+    "G3_fc_mopd_fixed_vs_A2_no_det_mse": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": 5.861111111111111,
+        "ci_low": 2.138888888888889,
+        "ci_high": 9.722222222222221,
+        "p_one_sided": 0.0022,
+        "p_two_sided": 0.0026
+      },
+      "wilcoxon": {
+        "stat": 125.0,
+        "p_two_sided": 0.004560625413432717,
+        "n_nonzero": 33
+      }
+    },
+    "G3_fc_mopd_fixed_vs_A3_global_anneal": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": 3.5277777777777777,
+        "ci_low": 0.8611111111111109,
+        "ci_high": 6.472222222222222,
+        "p_one_sided": 0.0104,
+        "p_two_sided": 0.0138
+      },
+      "wilcoxon": {
+        "stat": 147.0,
+        "p_two_sided": 0.04789368249475956,
+        "n_nonzero": 31
+      }
+    },
+    "G3_fc_mopd_fixed_vs_A3_monotone_dual": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": -2.5555555555555554,
+        "ci_low": -5.388888888888889,
+        "ci_high": 0.3055555555555556,
+        "p_one_sided": 0.962,
+        "p_two_sided": 0.0806
+      },
+      "wilcoxon": {
+        "stat": 163.5,
+        "p_two_sided": 0.09818304609507322,
+        "n_nonzero": 31
+      }
+    },
+    "G3_fc_mopd_fixed_vs_A3_wk_in_ppo": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": -0.6944444444444445,
+        "ci_low": -3.5555555555555554,
+        "ci_high": 2.1666666666666665,
+        "p_one_sided": 0.6911,
+        "p_two_sided": 0.6392
+      },
+      "wilcoxon": {
+        "stat": 211.5,
+        "p_two_sided": 0.6701805889606476,
+        "n_nonzero": 30
+      }
+    },
+    "G3_fc_mopd_fixed_vs_A4_ddpm_cps": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": 2.1666666666666665,
+        "ci_low": -0.638888888888889,
+        "ci_high": 5.361111111111111,
+        "p_one_sided": 0.0907,
+        "p_two_sided": 0.1618
+      },
+      "wilcoxon": {
+        "stat": 177.0,
+        "p_two_sided": 0.2621222734451294,
+        "n_nonzero": 30
+      }
+    },
+    "G3_fc_mopd_fixed_vs_A4_flow_sde": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": -0.5277777777777779,
+        "ci_low": -3.3333333333333335,
+        "ci_high": 2.3333333333333335,
+        "p_one_sided": 0.6445,
+        "p_two_sided": 0.7235
+      },
+      "wilcoxon": {
+        "stat": 214.5,
+        "p_two_sided": 0.7151329666376114,
+        "n_nonzero": 30
+      }
+    },
+    "G3_fc_mopd_fixed_vs_A4_const_noise": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": 0.5277777777777778,
+        "ci_low": -2.75,
+        "ci_high": 4.194444444444445,
+        "p_one_sided": 0.3777,
+        "p_two_sided": 0.772
+      },
+      "wilcoxon": {
+        "stat": 233.0,
+        "p_two_sided": 0.7793471785262227,
+        "n_nonzero": 31
+      }
+    },
+    "G3_fc_mopd_fixed_vs_A4_clipped_weight": {
+      "n_pairs": 36,
+      "common_seeds": [
+        42,
+        43,
+        44
+      ],
+      "bootstrap": {
+        "diff_mean": -1.3888888888888888,
+        "ci_low": -4.194444444444445,
+        "ci_high": 1.5555555555555556,
+        "p_one_sided": 0.829,
+        "p_two_sided": 0.3466
+      },
+      "wilcoxon": {
+        "stat": 211.5,
+        "p_two_sided": 0.2207864096853882,
+        "n_nonzero": 33
+      }
+    },
+    "G3_fc_mopd_fixed_vs_teachers": {
+      "n_pairs": 36,
+      "bootstrap": {
+        "diff_mean": -1.3611111111111118,
+        "ci_low": -4.138888888888889,
+        "ci_high": 1.3611111111111096,
+        "p_one_sided": 0.8321,
+        "p_two_sided": 0.3479
+      },
+      "wilcoxon": {
+        "stat": 211.0,
+        "p_two_sided": 0.4797733975574374,
+        "n_nonzero": 31
+      }
+    }
+  }
+}

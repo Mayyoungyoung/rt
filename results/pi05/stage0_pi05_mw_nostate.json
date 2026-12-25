@@ -1,0 +1,149 @@
+[
+  {
+    "overall_sr": 0.8333333333333333,
+    "task_sr": {
+      "reach-v3": 0.0,
+      "button-press-topdown-v3": 0.6666666666666666,
+      "door-open-v3": 1.0,
+      "drawer-close-v3": 1.0,
+      "window-open-v3": 1.0,
+      "faucet-open-v3": 1.0,
+      "drawer-open-v3": 1.0,
+      "coffee-button-v3": 1.0,
+      "push-v3": 0.6666666666666666,
+      "pick-place-v3": 1.0
+    },
+    "total_chunks": 525,
+    "sec_per_chunk": 0.3262,
+    "wall_sec": 171.3,
+    "peak_vram_gb": 6.88,
+    "noise_method": "flow_ode",
+    "noise_scale": 0.0
+  },
+  {
+    "overall_sr": 0.8,
+    "task_sr": {
+      "reach-v3": 0.0,
+      "button-press-topdown-v3": 0.6666666666666666,
+      "door-open-v3": 1.0,
+      "drawer-close-v3": 1.0,
+      "window-open-v3": 1.0,
+      "faucet-open-v3": 1.0,
+      "drawer-open-v3": 0.6666666666666666,
+      "coffee-button-v3": 1.0,
+      "push-v3": 0.6666666666666666,
+      "pick-place-v3": 1.0
+    },
+    "total_chunks": 539,
+    "sec_per_chunk": 0.3216,
+    "wall_sec": 173.3,
+    "peak_vram_gb": 6.88,
+    "noise_method": "ddpm_memoryless_scaled",
+    "noise_scale": 0.25
+  },
+  {
+    "overall_sr": 0.8666666666666666,
+    "task_sr": {
+      "reach-v3": 0.0,
+      "button-press-topdown-v3": 1.0,
+      "door-open-v3": 1.0,
+      "drawer-close-v3": 1.0,
+      "window-open-v3": 1.0,
+      "faucet-open-v3": 1.0,
+      "drawer-open-v3": 1.0,
+      "coffee-button-v3": 1.0,
+      "push-v3": 1.0,
+      "pick-place-v3": 0.6666666666666666
+    },
+    "total_chunks": 476,
+    "sec_per_chunk": 0.322,
+    "wall_sec": 153.3,
+    "peak_vram_gb": 6.88,
+    "noise_method": "ddpm_memoryless_scaled",
+    "noise_scale": 0.4
+  },
+  {
+    "overall_sr": 0.8333333333333334,
+    "task_sr": {
+      "reach-v3": 0.3333333333333333,
+      "button-press-topdown-v3": 1.0,
+      "door-open-v3": 1.0,
+      "drawer-close-v3": 1.0,
+      "window-open-v3": 1.0,
+      "faucet-open-v3": 1.0,
+      "drawer-open-v3": 0.6666666666666666,
+      "coffee-button-v3": 1.0,
+      "push-v3": 0.6666666666666666,
+      "pick-place-v3": 0.6666666666666666
+    },
+    "total_chunks": 501,
+    "sec_per_chunk": 0.3176,
+    "wall_sec": 159.1,
+    "peak_vram_gb": 6.88,
+    "noise_method": "ddpm_cps",
+    "noise_scale": 0.1
+  },
+  {
+    "overall_sr": 0.8999999999999998,
+    "task_sr": {
+      "reach-v3": 0.6666666666666666,
+      "button-press-topdown-v3": 1.0,
+      "door-open-v3": 1.0,
+      "drawer-close-v3": 1.0,
+      "window-open-v3": 1.0,
+      "faucet-open-v3": 1.0,
+      "drawer-open-v3": 1.0,
+      "coffee-button-v3": 1.0,
+      "push-v3": 0.6666666666666666,
+      "pick-place-v3": 0.6666666666666666
+    },
+    "total_chunks": 445,
+    "sec_per_chunk": 0.3261,
+    "wall_sec": 145.1,
+    "peak_vram_gb": 6.88,
+    "noise_method": "ddpm_cps",
+    "noise_scale": 0.2
+  },
+  {
+    "overall_sr": 0.7666666666666666,
+    "task_sr": {
+      "reach-v3": 0.0,
+      "button-press-topdown-v3": 0.6666666666666666,
+      "door-open-v3": 1.0,
+      "drawer-close-v3": 1.0,
+      "window-open-v3": 1.0,
+      "faucet-open-v3": 1.0,
+      "drawer-open-v3": 1.0,
+      "coffee-button-v3": 1.0,
+      "push-v3": 0.6666666666666666,
+      "pick-place-v3": 0.3333333333333333
+    },
+    "total_chunks": 582,
+    "sec_per_chunk": 0.3382,
+    "wall_sec": 196.8,
+    "peak_vram_gb": 6.88,
+    "noise_method": "flow_sde",
+    "noise_scale": 0.3
+  },
+  {
+    "overall_sr": 0.7333333333333333,
+    "task_sr": {
+      "reach-v3": 0.3333333333333333,
+      "button-press-topdown-v3": 0.6666666666666666,
+      "door-open-v3": 1.0,
+      "drawer-close-v3": 1.0,
+      "window-open-v3": 1.0,
+      "faucet-open-v3": 1.0,
+      "drawer-open-v3": 0.6666666666666666,
+      "coffee-button-v3": 0.6666666666666666,
+      "push-v3": 0.3333333333333333,
+      "pick-place-v3": 0.6666666666666666
+    },
+    "total_chunks": 607,
+    "sec_per_chunk": 0.3371,
+    "wall_sec": 204.6,
+    "peak_vram_gb": 6.88,
+    "noise_method": "flow_sde",
+    "noise_scale": 0.5
+  }
+]

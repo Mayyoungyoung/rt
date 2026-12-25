@@ -1,0 +1,36 @@
+\begin{table}[t]
+\centering
+\caption{Multi-seed evaluation on Hard MT12 (100 held-out episodes/task, 1,200 episodes/eval).}
+\label{tab:main_hard12}
+\begin{tabular}{lcccccc}
+\toprule
+Method & ODE SR (\%) & SDE SR (\%) & C0 / C1 / C2 (\%) & Surpass T & EpLen \\
+\midrule
+Specialist Teachers (3x) & 78.25 & --- & 95.8 / 46.0 / 93.0 & --- & --- \\
+Multi-Domain SFT Init & 48.92 & --- & 65.8 / 46.5 / 34.5 & --- & --- \\
+\midrule
+G1: Velocity MOPD (Distill) & $75.00 \pm 3.04$ & $76.97 \pm 2.52$ & 85.9 / 46.5 / 92.6 & 5/12 & 22.7 \\
+G2: MOPD + Env PPO (Myopic) & $77.11 \pm 2.14$ & $79.14 \pm 2.46$ & 91.5 / 47.1 / 92.8 & 5/12 & 22.4 \\
+G4: ReOPD-Flow (Baseline) & $68.03 \pm 6.00$ & $69.83 \pm 3.74$ & 82.4 / 43.4 / 78.2 & 1/12 & 24.6 \\
+G3: FC-MOPD (Fixed beta) & $76.89 \pm 2.06$ & $77.89 \pm 2.13$ & 91.8 / 47.8 / 91.1 & 4/12 & 22.5 \\
+FC-MOPD (Full, Dual) & $79.14 \pm 2.49$ & $79.03 \pm 1.85$ & 90.6 / 53.0 / 93.8 & 6/12 & 22.0 \\
+FC-MOPD+ (TDG Dual, Ours) & $78.17 \pm 1.01$ & $79.47 \pm 2.12$ & 88.7 / 52.1 / 93.8 & 6/12 & 22.2 \\
+Pure Flow-RL (No Teacher) & $24.42 \pm 11.86$ & $24.56 \pm 12.14$ & 44.8 / 19.7 / 8.8 & 0/12 & 35.0 \\
+Seq. Distill $\to$ RL (Equal Budget) & $35.36 \pm 9.47$ & $35.33 \pm 9.54$ & 52.8 / 42.2 / 11.0 & 1/12 & 32.3 \\
+A1: Intra-Chunk Future KL Only & $74.56 \pm 0.50$ & $75.42 \pm 1.34$ & 83.2 / 48.6 / 91.8 & 5/12 & 23.1 \\
+A1: Inter-Chunk Future KL Only & $74.86 \pm 2.17$ & $75.86 \pm 3.56$ & 86.5 / 47.0 / 91.1 & 3/12 & 23.0 \\
+A1: No Timeout Bootstrap & $71.19 \pm 0.89$ & $71.36 \pm 0.67$ & 76.2 / 46.3 / 91.0 & 3/12 & 23.8 \\
+A1: Undamped Future KL (Raw) & $68.92 \pm 6.80$ & $70.11 \pm 6.69$ & 79.5 / 47.6 / 79.7 & 3/12 & 24.4 \\
+A1: Myopic KL + Reversible Dual & $80.11 \pm 2.80$ & $81.83 \pm 3.14$ & 90.6 / 56.0 / 93.8 & 8/12 & 21.7 \\
+A2: Unsupervised Tail-3 ODE & $32.06 \pm 6.90$ & $29.11 \pm 6.48$ & 46.6 / 25.7 / 23.9 & 0/12 & 33.3 \\
+A2: No Terminal Det MSE & $71.03 \pm 1.69$ & $70.86 \pm 1.85$ & 81.4 / 49.1 / 82.6 & 3/12 & 23.8 \\
+A3: Global Anneal beta $\to$ 0 & $73.36 \pm 2.07$ & $75.97 \pm 1.75$ & 84.8 / 45.2 / 90.0 & 3/12 & 23.3 \\
+A3: Monotone Dual (No Re-Tighten) & $79.44 \pm 3.35$ & $79.67 \pm 3.75$ & 93.6 / 53.1 / 91.7 & 6/12 & 22.0 \\
+A3: Coupled w\_k in PPO (Broken) & $77.58 \pm 2.43$ & $77.50 \pm 2.17$ & 88.9 / 50.9 / 92.9 & 5/12 & 22.3 \\
+A4: DDPM-CPS (eta=0.25) & $74.72 \pm 3.03$ & $77.72 \pm 2.91$ & 88.0 / 47.3 / 88.8 & 4/12 & 22.9 \\
+A4: Euler-Maruyama Flow-SDE & $77.42 \pm 2.80$ & $76.42 \pm 2.74$ & 89.8 / 52.8 / 89.7 & 5/12 & 22.4 \\
+A4: Constant Noise SDE & $76.36 \pm 1.00$ & $79.36 \pm 1.50$ & 86.2 / 51.9 / 91.0 & 5/12 & 22.8 \\
+A4: Clipped KL Weight & $78.28 \pm 3.08$ & $78.75 \pm 3.21$ & 88.9 / 53.2 / 92.7 & 7/12 & 22.2 \\
+\bottomrule
+\end{tabular}
+\end{table}

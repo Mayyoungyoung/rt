@@ -1,0 +1,30 @@
+{
+  "sft": {
+    "overall_sr": 0.34375,
+    "task_sr": {
+      "assembly-v3": 0.25,
+      "basketball-v3": 0.0,
+      "bin-picking-v3": 0.5,
+      "box-close-v3": 0.0,
+      "peg-insert-side-v3": 0.25,
+      "pick-place-wall-v3": 0.5,
+      "shelf-place-v3": 0.5,
+      "pick-place-v3": 0.75
+    },
+    "wall_sec": 479.0
+  },
+  "teacher": {
+    "overall_sr": 0.59375,
+    "task_sr": {
+      "assembly-v3": 0.75,
+      "basketball-v3": 0.25,
+      "bin-picking-v3": 0.75,
+      "box-close-v3": 0.5,
+      "peg-insert-side-v3": 0.0,
+      "pick-place-wall-v3": 1.0,
+      "shelf-place-v3": 0.75,
+      "pick-place-v3": 0.75
+    },
+    "wall_sec": 358.1
+  }
+}

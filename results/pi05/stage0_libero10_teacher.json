@@ -1,0 +1,102 @@
+{
+  "ckpt": "/root/rivermind-data/checkpoints/RLinf-Pi05-PPO-LIBERO-130",
+  "domain": "libero_10",
+  "eval_eps": 2,
+  "results": [
+    {
+      "noise_method": "flow_ode",
+      "noise_scale": 0.0,
+      "domain": "libero_10",
+      "overall_sr": 0.8,
+      "task_sr": {
+        "libero10_task0": 1.0,
+        "libero10_task1": 1.0,
+        "libero10_task2": 1.0,
+        "libero10_task3": 0.5,
+        "libero10_task4": 1.0,
+        "libero10_task5": 1.0,
+        "libero10_task6": 1.0,
+        "libero10_task7": 1.0,
+        "libero10_task8": 0.0,
+        "libero10_task9": 0.5
+      },
+      "mean_ep_chunks": 54.1
+    },
+    {
+      "noise_method": "ddpm_cps",
+      "noise_scale": 0.1,
+      "domain": "libero_10",
+      "overall_sr": 0.9,
+      "task_sr": {
+        "libero10_task0": 1.0,
+        "libero10_task1": 1.0,
+        "libero10_task2": 1.0,
+        "libero10_task3": 1.0,
+        "libero10_task4": 1.0,
+        "libero10_task5": 1.0,
+        "libero10_task6": 1.0,
+        "libero10_task7": 1.0,
+        "libero10_task8": 0.0,
+        "libero10_task9": 1.0
+      },
+      "mean_ep_chunks": 51.7
+    },
+    {
+      "noise_method": "ddpm_cps",
+      "noise_scale": 0.2,
+      "domain": "libero_10",
+      "overall_sr": 0.9,
+      "task_sr": {
+        "libero10_task0": 1.0,
+        "libero10_task1": 1.0,
+        "libero10_task2": 1.0,
+        "libero10_task3": 1.0,
+        "libero10_task4": 1.0,
+        "libero10_task5": 1.0,
+        "libero10_task6": 1.0,
+        "libero10_task7": 1.0,
+        "libero10_task8": 0.0,
+        "libero10_task9": 1.0
+      },
+      "mean_ep_chunks": 52.75
+    },
+    {
+      "noise_method": "ddpm_memoryless_scaled",
+      "noise_scale": 0.4,
+      "domain": "libero_10",
+      "overall_sr": 0.8,
+      "task_sr": {
+        "libero10_task0": 0.5,
+        "libero10_task1": 1.0,
+        "libero10_task2": 1.0,
+        "libero10_task3": 1.0,
+        "libero10_task4": 1.0,
+        "libero10_task5": 1.0,
+        "libero10_task6": 1.0,
+        "libero10_task7": 1.0,
+        "libero10_task8": 0.0,
+        "libero10_task9": 0.5
+      },
+      "mean_ep_chunks": 52.45
+    },
+    {
+      "noise_method": "flow_sde",
+      "noise_scale": 0.5,
+      "domain": "libero_10",
+      "overall_sr": 0.9,
+      "task_sr": {
+        "libero10_task0": 1.0,
+        "libero10_task1": 1.0,
+        "libero10_task2": 1.0,
+        "libero10_task3": 1.0,
+        "libero10_task4": 1.0,
+        "libero10_task5": 1.0,
+        "libero10_task6": 1.0,
+        "libero10_task7": 1.0,
+        "libero10_task8": 0.0,
+        "libero10_task9": 1.0
+      },
+      "mean_ep_chunks": 50.25
+    }
+  ]
+}

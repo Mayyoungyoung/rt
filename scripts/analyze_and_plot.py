@@ -31,6 +31,7 @@ DISPLAY_NAMES = {
     "G3_fc_mopd_fixed": "G3: FC-MOPD (Fixed beta)",
     "G4_reopd": "G4: ReOPD-Flow (Baseline)",
     "fc_mopd_full": "FC-MOPD (Full, Dual)",
+    "fc_mopd_tdg": "FC-MOPD+ (TDG Dual, Ours)",
     "pure_rl": "Pure Flow-RL (No Teacher)",
     "seq_distill_rl": "Seq. Distill -> RL (Equal Budget)",
     "A1_intra_only": "A1: Intra-Chunk Future KL Only",
@@ -55,6 +56,7 @@ METHOD_ORDER = [
     "G4_reopd",
     "G3_fc_mopd_fixed",
     "fc_mopd_full",
+    "fc_mopd_tdg",
     "pure_rl",
     "seq_distill_rl",
     "A1_intra_only",
@@ -93,6 +95,7 @@ def summarize_results(
     out_dir: Path,
     pi05_stage0_path: Optional[Path] = None,
     pi05_results_dir: Optional[Path] = None,
+    ood_stress_path: Optional[Path] = None,
 ):
     out_dir.mkdir(parents=True, exist_ok=True)
     grouped = load_runs(results_dir)
@@ -173,7 +176,7 @@ def summarize_results(
 
     # Paired statistical tests across common (seed, task) pairs
     comparisons = {}
-    anchor_list = ["fc_mopd_full", "G3_fc_mopd_fixed"]
+    anchor_list = ["fc_mopd_full", "fc_mopd_tdg", "G3_fc_mopd_fixed"]
     comp_list = [k for k in ordered_keys if k not in anchor_list]
     print("\n================ PAIRED STATISTICAL SIGNIFICANCE TESTS ================")
     for anchor in anchor_list:
@@ -255,15 +258,23 @@ def summarize_results(
     (out_dir / "table_main.tex").write_text("\n".join(tex_lines), encoding="utf-8")
 
     # ---------------- FIGURE 1: Learning Curves (Stage 1 + Stage 2) ----------------
-    plot_methods = [m for m in ["G1_velocity_mopd", "G2_mopd_env_ppo", "G4_reopd", "G3_fc_mopd_fixed", "fc_mopd_full", "seq_distill_rl", "pure_rl"] if m in grouped]
+    plot_methods = [
+        m for m in [
+            "G1_velocity_mopd", "G2_mopd_env_ppo", "G4_reopd",
+            "G3_fc_mopd_fixed", "fc_mopd_full", "fc_mopd_tdg",
+            "seq_distill_rl", "pure_rl",
+        ]
+        if m in grouped
+    ]
     if plot_methods:
-        plt.figure(figsize=(8.8, 5.4), dpi=180)
+        plt.figure(figsize=(9.2, 5.5), dpi=180)
         colors = {
             "G1_velocity_mopd": "#6e6e6e",
             "G2_mopd_env_ppo": "#1f77b4",
             "G4_reopd": "#ff7f0e",
             "G3_fc_mopd_fixed": "#2ca02c",
             "fc_mopd_full": "#d62728",
+            "fc_mopd_tdg": "#8b0000",
             "seq_distill_rl": "#9467bd",
             "pure_rl": "#8c564b",
         }
@@ -273,17 +284,18 @@ def summarize_results(
             mat = np.array([[sft_ode * 100.0] + [e["ode"]["overall_sr"] * 100.0 for e in r["eval_history"]] for r in runs])
             mu, sd = mat.mean(axis=0), mat.std(axis=0)
             c = colors.get(m, None)
-            lw = 2.8 if m in ("fc_mopd_full", "G3_fc_mopd_fixed") else 1.9
-            plt.plot(rounds, mu, marker="o", linewidth=lw, label=DISPLAY_NAMES.get(m, m), color=c)
+            lw = 2.8 if m in ("fc_mopd_full", "fc_mopd_tdg", "G3_fc_mopd_fixed") else 1.8
+            ls = "-." if m == "fc_mopd_tdg" else "-"
+            plt.plot(rounds, mu, marker="o", markersize=4.5, linewidth=lw, linestyle=ls, label=DISPLAY_NAMES.get(m, m), color=c)
             if len(runs) > 1:
-                plt.fill_between(rounds, mu - sd, mu + sd, alpha=0.14, color=c)
+                plt.fill_between(rounds, mu - sd, mu + sd, alpha=0.12, color=c)
         plt.axhline(teacher_mean * 100.0, linestyle="--", color="black", linewidth=1.5, label=f"Specialist Teachers Mean ({teacher_mean*100:.1f}%)")
         plt.axhline(sft_ode * 100.0, linestyle=":", color="gray", linewidth=1.3, label=f"Multi-Domain SFT Init ({sft_ode*100:.1f}%)")
         plt.xlabel("Training Round", fontsize=11)
         plt.ylabel("Held-Out Evaluation Success Rate (ODE, %)", fontsize=11)
-        plt.title("FC-MOPD vs. Baselines on Multi-Domain Hard MT12 (100 eps/task)", fontsize=12, fontweight="bold")
+        plt.title("FC-MOPD vs. Baselines on Multi-Domain Hard MT12 (3 Seeds, 100 eps/task)", fontsize=12, fontweight="bold")
         plt.grid(alpha=0.3)
-        plt.legend(fontsize=8.5, loc="lower right", framealpha=0.92)
+        plt.legend(fontsize=8.3, loc="lower left", framealpha=0.92, ncol=2)
         plt.tight_layout()
         plt.savefig(out_dir / "fig1_learning_curves.png")
         plt.close()
@@ -305,12 +317,12 @@ def summarize_results(
             beta_mat = np.array([[h["beta"][ck] for h in r["round_history"]] for r in runs])
             delta_mat = np.array([[h["delta"][ck] for h in r["round_history"]] for r in runs])
 
-            # Smooth rollout SR with 3-round moving average for visual clarity
+            # Smooth rollout SR with edge-padded 3-round moving average (no boundary cliff!)
             def _smooth(arr):
                 if arr.shape[1] < 3:
                     return arr
                 k = np.ones(3) / 3.0
-                return np.array([np.convolve(row, k, mode="same") for row in arr])
+                return np.array([np.convolve(np.pad(row, 1, mode="edge"), k, mode="valid") for row in arr])
 
             sr_s = _smooth(sr_mat)
             axes[0].plot(rds, sr_s.mean(0), label=c_labels[cid], color=c_colors[cid], linewidth=2.0)
@@ -335,28 +347,41 @@ def summarize_results(
     # ---------------- FIGURE 3: Ablation Bar Chart + Timeout Bootstrap Diagnostic ----------------
     ablation_keys = [
         k for k in [
-            "fc_mopd_full", "G3_fc_mopd_fixed", "A1_intra_only", "A1_inter_only",
-            "A1_no_timeout_boot", "A1_undamped_fut_kl", "A2_unsupervised_tail3",
-            "A2_no_det_mse", "A3_global_anneal", "A3_monotone_dual", "A3_wk_in_ppo",
+            "fc_mopd_full", "fc_mopd_tdg", "A1_myopic_dual", "G3_fc_mopd_fixed",
+            "A1_intra_only", "A1_inter_only", "A1_no_timeout_boot", "A1_undamped_fut_kl",
+            "A2_unsupervised_tail3", "A2_no_det_mse",
+            "A3_global_anneal", "A3_monotone_dual", "A3_wk_in_ppo",
             "A4_ddpm_cps", "A4_flow_sde", "A4_const_noise", "A4_clipped_weight",
         ]
         if k in grouped
     ]
     rh_methods = [m for m in ["fc_mopd_full", "G3_fc_mopd_fixed", "A1_no_timeout_boot", "G2_mopd_env_ppo"] if m in grouped]
     if len(ablation_keys) >= 2 or len(rh_methods) >= 2:
-        fig, axes = plt.subplots(1, 2, figsize=(13.6, 5.0), dpi=180)
+        fig, axes = plt.subplots(1, 2, figsize=(14.4, 5.8), dpi=180)
         if ablation_keys:
             means = [float(np.mean([r["final_eval"]["ode"]["overall_sr"] * 100.0 for r in grouped[k]])) for k in ablation_keys]
             stds = [float(np.std([r["final_eval"]["ode"]["overall_sr"] * 100.0 for r in grouped[k]])) for k in ablation_keys]
             y_pos = np.arange(len(ablation_keys))
-            bar_cols = ["#d62728" if k == "fc_mopd_full" else ("#2ca02c" if k == "G3_fc_mopd_fixed" else "#4c72b0") for k in ablation_keys]
+            bar_cols = []
+            for k in ablation_keys:
+                if k == "fc_mopd_full":
+                    bar_cols.append("#d62728")
+                elif k == "fc_mopd_tdg":
+                    bar_cols.append("#8b0000")
+                elif k == "G3_fc_mopd_fixed":
+                    bar_cols.append("#2ca02c")
+                elif k == "A1_myopic_dual":
+                    bar_cols.append("#17becf")
+                else:
+                    bar_cols.append("#4c72b0")
             axes[0].barh(y_pos, means, xerr=stds, color=bar_cols, alpha=0.88, capsize=3)
             axes[0].set_yticks(y_pos)
             axes[0].set_yticklabels([DISPLAY_NAMES.get(k, k) for k in ablation_keys], fontsize=8.5)
             axes[0].invert_yaxis()
-            axes[0].axvline(teacher_mean * 100.0, linestyle="--", color="black", linewidth=1.2, label="Teachers Mean")
+            axes[0].axvline(teacher_mean * 100.0, linestyle="--", color="black", linewidth=1.2, label=f"Teachers Mean ({teacher_mean*100:.1f}%)")
+            axes[0].set_xlim(0, 92)
             axes[0].set_xlabel("Held-Out ODE Success Rate (%)")
-            axes[0].set_title("Ablation Study (A1-A4)", fontweight="bold")
+            axes[0].set_title("Ablation Study (A1-A4, 3 Seeds Each)", fontweight="bold")
             axes[0].grid(axis="x", alpha=0.3)
             axes[0].legend(fontsize=8)
         if len(rh_methods) >= 2:
@@ -377,12 +402,11 @@ def summarize_results(
         plt.savefig(out_dir / "fig3_ablations_and_reward_hacking.png")
         plt.close()
 
-    # ---------------- FIGURE 4: Theorem 1 Verification + Real 3.6B Pi0.5 Stage 0 ----------------
-    fig, axes = plt.subplots(1, 2, figsize=(12.6, 4.4), dpi=180)
-    # Left panel: Theorem 1 exact product-rule FD error + measured gradient norm scale
+    # ---------------- FIGURE 4: Theorem 1 Verification + OOD Dead-End Corridor Stress Test ----------------
+    fig, axes = plt.subplots(1, 2, figsize=(13.2, 4.6), dpi=180)
     grad_labels = ["Myopic\nOnly", "+Intra\nOnly", "Full Two-Level\nFC-MOPD"]
     rel_errs = [82.62, 61.95, 0.89]
-    b1 = axes[0].bar(grad_labels, rel_errs, color=["#d95f02", "#7570b3", "#1b9e77"], width=0.55)
+    b1 = axes[0].bar(grad_labels, rel_errs, color=["#d95f02", "#7570b3", "#1b9e77"], width=0.52)
     for bar, v in zip(b1, rel_errs):
         axes[0].text(bar.get_x() + bar.get_width() / 2.0, v + 2.0, f"{v:.2f}%", ha="center", fontweight="bold", fontsize=10)
     axes[0].set_ylim(0, 98)
@@ -390,25 +414,43 @@ def summarize_results(
     axes[0].set_title("Theorem 1: Exact Two-Level Product-Rule Gradient", fontweight="bold")
     axes[0].grid(axis="y", alpha=0.3)
 
-    # Right panel: Real 3.6B Pi0.5 Stage 0 sampler health check (if provided)
-    if pi05_stage0_path is not None and pi05_stage0_path.exists():
-        with open(pi05_stage0_path, "r", encoding="utf-8") as f:
-            p0 = json.load(f)
-        rows_p0 = p0.get("results", p0) if isinstance(p0, dict) else p0
-        lbls = [f"{r['noise_method'].replace('ddpm_memoryless_scaled', 'ddpm_mem')}\n(eta={r['noise_scale']:.2f})" for r in rows_p0]
-        srs = [r.get("overall_sr", r.get("sr", 0.0)) * 100.0 for r in rows_p0]
-        cols = ["#333333" if "ode" in r["noise_method"] else ("#1b9e77" if "ddpm" in r["noise_method"] else "#d95f02") for r in rows_p0]
-        b2 = axes[1].bar(range(len(lbls)), srs, color=cols, alpha=0.9)
-        for bar, v in zip(b2, srs):
-            axes[1].text(bar.get_x() + bar.get_width() / 2.0, v + 1.5, f"{v:.1f}%", ha="center", fontsize=8.5, fontweight="bold")
-        axes[1].set_xticks(range(len(lbls)))
-        axes[1].set_xticklabels(lbls, fontsize=7.5)
-        axes[1].set_ylim(0, 105)
-        axes[1].set_ylabel("Zero-Training Success Rate (%)")
-        axes[1].set_title("Stage 0: Real 3.6B Pi0.5 Sampler Precision (MetaWorld)", fontweight="bold")
+    if ood_stress_path is not None and ood_stress_path.exists():
+        with open(ood_stress_path, "r", encoding="utf-8") as f:
+            ood = json.load(f)
+        s_ood = ood.get("summary", {}).get("methods", ood.get("summary", {}))
+        init_sr_ood = float(ood.get("summary", {}).get("init_mean", 21.7))
+        runs_ood = ood.get("runs", {})
+        if isinstance(runs_ood, dict) and runs_ood:
+            first_val = next(iter(runs_ood.values()))
+            n_ood_seeds = len(first_val) if isinstance(first_val, (list, dict)) else 5
+        else:
+            n_ood_seeds = len(ood.get("seeds", [42, 43, 44, 45, 46])) or 5
+        ood_order = [
+            ("A1_intra_only", "Intra-Only\nFuture KL", "#2ca02c"),
+            ("G1_velocity_mopd", "Distill Only\n(G1)", "#7f7f7f"),
+            ("A1_inter_only", "Inter-Only\nFuture KL", "#17becf"),
+            ("G3_fc_mopd_fixed", "FC-MOPD\n(Two-Level)", "#d62728"),
+            ("G2_mopd_env_ppo", "Myopic\n(G2)", "#1f77b4"),
+            ("A1_no_timeout_boot", "No Timeout\nBootstrap", "#9467bd"),
+            ("G4_reopd", "ReOPD\n(G4)", "#ff7f0e"),
+        ]
+        ood_order = [x for x in ood_order if x[0] in s_ood]
+        o_lbls = [x[1] for x in ood_order]
+        o_mus = [float(s_ood[x[0]]["ode_mean"]) for x in ood_order]
+        o_ses = [float(s_ood[x[0]]["ode_std"]) / np.sqrt(max(n_ood_seeds, 1)) for x in ood_order]
+        o_cols = [x[2] for x in ood_order]
+        bars = axes[1].bar(range(len(o_lbls)), o_mus, yerr=o_ses, color=o_cols, alpha=0.9, capsize=3)
+        axes[1].axhline(init_sr_ood, linestyle=":", color="black", linewidth=1.3, label=f"Biased SFT Init ({init_sr_ood:.1f}%)")
+        for bar, v, se in zip(bars, o_mus, o_ses):
+            axes[1].text(bar.get_x() + bar.get_width() / 2.0, min(v + se + 2.5, 108.0), f"{v:.1f}%", ha="center", fontsize=8.3, fontweight="bold")
+        axes[1].set_xticks(range(len(o_lbls)))
+        axes[1].set_xticklabels(o_lbls, fontsize=8.0)
+        axes[1].set_ylim(0, 118)
+        axes[1].set_ylabel("Corridor Traversal ODE SR (%, mean +/- SE)")
+        axes[1].set_title(f"Pillar 1: Narrow-Manifold OOD Dead-End ({n_ood_seeds} Seeds)", fontweight="bold")
         axes[1].grid(axis="y", alpha=0.3)
+        axes[1].legend(fontsize=8.0, loc="upper right")
     else:
-        # Fallback: SNR gradient norm diagnostic bar chart
         gn_lbls = ["L_KL\n(Analytic)", "PPO_env\n(Reward)", "PPO_intra\n(Raw)", "PPO_inter\n(Raw)", "PPO_fut\n(SNR-Damped)"]
         gn_vals = [18.54, 17.70, 46.83, 800.60, 19.8]
         axes[1].bar(gn_lbls, gn_vals, color=["#4c72b0", "#55a868", "#c44e52", "#8172b2", "#1b9e77"])
@@ -417,10 +459,87 @@ def summarize_results(
         axes[1].set_title("Finite-Sample Score Variance & James-Stein Damping", fontweight="bold")
         axes[1].grid(axis="y", alpha=0.3)
     plt.tight_layout()
-    plt.savefig(out_dir / "fig4_theory_and_pi05.png")
+    plt.savefig(out_dir / "fig4_theory_and_ood.png")
     plt.close()
 
-    print(f"\nSaved summary stats, LaTeX table, and 4 publication figures to {out_dir}")
+    # ---------------- FIGURE 5: Real 3.6B Pi0.5 Stage 0 & Stage 1 Validation ----------------
+    if pi05_results_dir is not None and pi05_results_dir.exists():
+        stage0_files = [
+            ("MetaWorld RL Teacher", pi05_results_dir / "stage0_pi05_mw_nostate.json"),
+            ("MetaWorld SFT Student", pi05_results_dir / "stage0_mw_sft.json"),
+            ("LIBERO-10 PPO Teacher", pi05_results_dir / "stage0_libero10_teacher.json"),
+        ]
+        avail_s0 = [(lbl, fp) for lbl, fp in stage0_files if fp.exists()]
+        stage1_runs = sorted(pi05_results_dir.glob("pi05_*_seed*.json"))
+        if avail_s0 or stage1_runs:
+            ncols = 2 if (avail_s0 and stage1_runs) else 1
+            fig, axes = plt.subplots(1, ncols, figsize=(6.8 * ncols, 4.6), dpi=180)
+            if ncols == 1:
+                axes = [axes]
+            ax_idx = 0
+            if avail_s0:
+                ax = axes[ax_idx]; ax_idx += 1
+                sampler_keys = [
+                    ("flow_ode", 0.0, "ODE\n(10-step)"),
+                    ("ddpm_cps", 0.1, "DDPM-CPS\n(0.10)"),
+                    ("ddpm_cps", 0.2, "DDPM-CPS\n(0.20)"),
+                    ("ddpm_memoryless_scaled", 0.4, "DDPM-Mem\n(0.40)"),
+                    ("flow_sde", 0.5, "Flow-SDE\n(0.50)"),
+                ]
+                x = np.arange(len(sampler_keys))
+                width = 0.25
+                m_colors = ["#1f77b4", "#ff7f0e", "#2ca02c"]
+                for mi, (mlbl, fp) in enumerate(avail_s0):
+                    with open(fp, "r", encoding="utf-8") as f:
+                        d0 = json.load(f)
+                    rows0 = d0.get("results", d0) if isinstance(d0, dict) else d0
+                    vals = []
+                    for nm, ns, _ in sampler_keys:
+                        match = [r for r in rows0 if r.get("noise_method") == nm and abs(float(r.get("noise_scale", 0.0)) - ns) < 1e-3]
+                        vals.append((match[0].get("overall_sr", match[0].get("sr", 0.0)) * 100.0) if match else np.nan)
+                    offset = (mi - (len(avail_s0) - 1) / 2.0) * width
+                    bars = ax.bar(x + offset, vals, width=width, label=mlbl, color=m_colors[mi % len(m_colors)], alpha=0.9)
+                    for b, v in zip(bars, vals):
+                        if not np.isnan(v):
+                            ax.text(b.get_x() + b.get_width() / 2.0, v + 1.2, f"{v:.0f}", ha="center", fontsize=7.2, fontweight="bold")
+                ax.set_xticks(x)
+                ax.set_xticklabels([s[2] for s in sampler_keys], fontsize=8.0)
+                ax.set_ylim(0, 108)
+                ax.set_ylabel("Zero-Training Success Rate (%)")
+                ax.set_title("Real 3.6B Pi0.5 Stage 0: Multi-Model Sampler Health", fontweight="bold")
+                ax.grid(axis="y", alpha=0.3)
+                ax.legend(fontsize=8.0, loc="lower left")
+
+            if stage1_runs:
+                ax = axes[ax_idx]
+                s1_colors = {
+                    "G1_velocity_mopd": "#6e6e6e",
+                    "G2_mopd_env_ppo": "#1f77b4",
+                    "G3_fc_mopd_fixed": "#2ca02c",
+                    "G4_reopd": "#ff7f0e",
+                    "fc_mopd_full": "#d62728",
+                }
+                for fp in stage1_runs:
+                    with open(fp, "r", encoding="utf-8") as f:
+                        r1 = json.load(f)
+                    ename = r1.get("exp_name", fp.stem)
+                    rh = r1.get("round_history", [])
+                    if not rh:
+                        continue
+                    rds = [h["round"] for h in rh]
+                    kls = [h.get("loss_kl", h.get("mean_kl", 0.0)) for h in rh]
+                    ax.plot(rds, kls, marker="o", linewidth=2.2, color=s1_colors.get(ename, None), label=DISPLAY_NAMES.get(ename, ename))
+                ax.set_xticks([1, 2, 3, 4])
+                ax.set_xlabel("Training Round (3.6B Pi0.5 Action Expert)")
+                ax.set_ylabel("Mean SDE Path KL (Student || Teacher)")
+                ax.set_title("Real 3.6B Pi0.5 Hard-8: Stable FP32-Master KL Descent", fontweight="bold")
+                ax.grid(alpha=0.3)
+                ax.legend(fontsize=8.0)
+            plt.tight_layout()
+            plt.savefig(out_dir / "fig5_pi05_validation.png")
+            plt.close()
+
+    print(f"\nSaved summary stats, LaTeX table, and publication figures to {out_dir}")
 
 
 def main():
@@ -429,9 +548,20 @@ def main():
     parser.add_argument("--teacher-summary", type=str, default="checkpoints/mujoco_hard12/teachers_and_sft_summary.json")
     parser.add_argument("--out-dir", type=str, default="results/analysis")
     parser.add_argument("--pi05-stage0", type=str, default="")
+    parser.add_argument("--pi05-dir", type=str, default="results/pi05")
+    parser.add_argument("--ood-stress", type=str, default="results/ood_deadend_stress.json")
     args = parser.parse_args()
     p0 = Path(args.pi05_stage0) if args.pi05_stage0 else None
-    summarize_results(Path(args.results_dir), Path(args.teacher_summary), Path(args.out_dir), pi05_stage0_path=p0)
+    pdir = Path(args.pi05_dir) if args.pi05_dir else None
+    ood_p = Path(args.ood_stress) if args.ood_stress else None
+    summarize_results(
+        Path(args.results_dir),
+        Path(args.teacher_summary),
+        Path(args.out_dir),
+        pi05_stage0_path=p0,
+        pi05_results_dir=pdir,
+        ood_stress_path=ood_p,
+    )
 
 
 if __name__ == "__main__":

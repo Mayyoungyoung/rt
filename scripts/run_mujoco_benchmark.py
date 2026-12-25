@@ -258,6 +258,7 @@ def get_experiment_spec(exp_name: str, total_rounds: int, base_beta: float, nois
         "use_dynamic_sampling": False,
         "w_min": 0.22,
         "fut_kl_target_std": 0.25,
+        "tdg_future_kl": False,
         "inject_forgetting_round": None,
     }
     if exp_name == "G1_velocity_mopd":
@@ -281,6 +282,11 @@ def get_experiment_spec(exp_name: str, total_rounds: int, base_beta: float, nois
         spec["method"] = "fc_mopd"
         spec["dual_mode"] = "dual_bidirectional"
         spec["use_dynamic_sampling"] = True
+    elif exp_name == "fc_mopd_tdg":
+        spec["method"] = "fc_mopd"
+        spec["dual_mode"] = "dual_bidirectional"
+        spec["use_dynamic_sampling"] = True
+        spec["tdg_future_kl"] = True
     elif exp_name == "pure_rl":
         spec["method"] = "pure_rl"
         spec["beta_init"] = 0.0
@@ -655,9 +661,24 @@ def run_single_experiment(
         t_teach = time.time() - t_teach0
 
         # 4. Two-Level Future KL Credit Assignment (with James-Stein SNR variance damping)
+        # When tdg_future_kl=True, gate future-KL penalty to 0 on clusters where the
+        # student posterior already matches/surpasses a weak teacher (avoiding penalizing
+        # better-than-teacher exploration while keeping full future-KL on expert clusters!).
+        if spec["tdg_future_kl"]:
+            beta_adv_map = {
+                cid: (
+                    dual_ctrl.beta[cid]
+                    if dual_ctrl.teacher_sr[cid] > dual_ctrl.trackers[cid].mean - 0.02
+                    else 0.0
+                )
+                for cid in dual_ctrl.cluster_ids
+            }
+        else:
+            beta_adv_map = dual_ctrl.beta
+
         batch_adv = compute_two_level_advantages(
             trajs,
-            beta_by_cluster=dual_ctrl.beta,
+            beta_by_cluster=beta_adv_map,
             gamma=0.99,
             gae_lambda=0.95,
             kl_gamma=0.85,
@@ -722,7 +743,11 @@ def run_single_experiment(
                     logp_old_steps=b_lp_old,
                     adv_ppo_steps=batch_adv.adv_ppo_steps[idx].to(device),
                     adv_env=batch_adv.adv_env[idx].to(device),
-                    beta_batch=batch_adv.beta_per_chunk[idx].to(device),
+                    beta_batch=torch.tensor(
+                        [dual_ctrl.beta[int(c)] for c in batch_adv.cluster_ids[idx].tolist()],
+                        device=device,
+                        dtype=torch.float32,
+                    ),
                     v_env_pred=v_e_p,
                     ret_env=batch_adv.ret_env[idx].to(device),
                     v_kl_incl_pred=v_ki_p,

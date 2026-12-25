@@ -1,0 +1,161 @@
+{
+  "exp_name": "G3_fc_mopd_fixed",
+  "seed": 42,
+  "domains": [
+    "metaworld"
+  ],
+  "wall_clock_sec": 1929.4,
+  "eval_history": [
+    {
+      "round": 4,
+      "eval": {
+        "metaworld": {
+          "ode": {
+            "domain": "metaworld",
+            "overall_sr": 0.3333333333333333,
+            "task_sr": {
+              "assembly-v3": 0.0,
+              "box-close-v3": 0.6666666666666666,
+              "peg-insert-side-v3": 0.0,
+              "shelf-place-v3": 0.3333333333333333,
+              "basketball-v3": 0.0,
+              "bin-picking-v3": 0.0,
+              "pick-place-wall-v3": 1.0,
+              "pick-place-v3": 0.6666666666666666
+            },
+            "mean_ep_chunks": 32.0
+          },
+          "sde": {
+            "domain": "metaworld",
+            "overall_sr": 0.375,
+            "task_sr": {
+              "assembly-v3": 0.3333333333333333,
+              "box-close-v3": 1.0,
+              "peg-insert-side-v3": 0.0,
+              "shelf-place-v3": 0.0,
+              "basketball-v3": 0.0,
+              "bin-picking-v3": 0.3333333333333333,
+              "pick-place-wall-v3": 0.6666666666666666,
+              "pick-place-v3": 0.6666666666666666
+            },
+            "mean_ep_chunks": 31.0
+          }
+        }
+      }
+    }
+  ],
+  "round_history": [
+    {
+      "round": 1,
+      "train_sr": 0.4166666666666667,
+      "train_sr_cluster": {
+        "0": 0.5,
+        "1": 0.3333333333333333
+      },
+      "mean_ep_chunks": 33.166666666666664,
+      "mean_kl_cluster": {
+        "0": 3.2109057903289795,
+        "1": 4.631649971008301
+      },
+      "beta": {
+        "0": 0.35,
+        "1": 0.35
+      },
+      "delta": {
+        "0": 0.4,
+        "1": 0.4
+      },
+      "loss_ppo": 0.0,
+      "loss_kl": 2.9785554540157317,
+      "loss_det": 0.08114388678222895,
+      "time_rollout_s": 157.3,
+      "time_teacher_s": 92.9,
+      "time_update_s": 106.5,
+      "peak_vram_gb": 13.69
+    },
+    {
+      "round": 2,
+      "train_sr": 0.3333333333333333,
+      "train_sr_cluster": {
+        "0": 0.3333333333333333,
+        "1": 0.3333333333333333
+      },
+      "mean_ep_chunks": 32.583333333333336,
+      "mean_kl_cluster": {
+        "0": 2.2011327743530273,
+        "1": 2.373460054397583
+      },
+      "beta": {
+        "0": 0.35,
+        "1": 0.35
+      },
+      "delta": {
+        "0": 0.4,
+        "1": 0.4
+      },
+      "loss_ppo": -0.4878621766609805,
+      "loss_kl": 2.048483736661016,
+      "loss_det": 0.04927156677431598,
+      "time_rollout_s": 152.2,
+      "time_teacher_s": 83.8,
+      "time_update_s": 108.0,
+      "peak_vram_gb": 13.7
+    },
+    {
+      "round": 3,
+      "train_sr": 0.3333333333333333,
+      "train_sr_cluster": {
+        "0": 0.3333333333333333,
+        "1": 0.3333333333333333
+      },
+      "mean_ep_chunks": 31.416666666666668,
+      "mean_kl_cluster": {
+        "0": 1.5649385452270508,
+        "1": 1.9009311199188232
+      },
+      "beta": {
+        "0": 0.35,
+        "1": 0.35
+      },
+      "delta": {
+        "0": 0.4,
+        "1": 0.4
+      },
+      "loss_ppo": -0.5998458847795662,
+      "loss_kl": 1.6169889977103786,
+      "loss_det": 0.04085132413004574,
+      "time_rollout_s": 154.9,
+      "time_teacher_s": 78.0,
+      "time_update_s": 104.9,
+      "peak_vram_gb": 13.7
+    },
+    {
+      "round": 4,
+      "train_sr": 0.3333333333333333,
+      "train_sr_cluster": {
+        "0": 0.3333333333333333,
+        "1": 0.3333333333333333
+      },
+      "mean_ep_chunks": 31.333333333333332,
+      "mean_kl_cluster": {
+        "0": 1.4790825843811035,
+        "1": 1.5088953971862793
+      },
+      "beta": {
+        "0": 0.35,
+        "1": 0.35
+      },
+      "delta": {
+        "0": 0.4,
+        "1": 0.4
+      },
+      "loss_ppo": -0.3998748792850591,
+      "loss_kl": 1.4180126443822334,
+      "loss_det": 0.03862216943835325,
+      "time_rollout_s": 138.2,
+      "time_teacher_s": 88.5,
+      "time_update_s": 98.0,
+      "peak_vram_gb": 13.7
+    }
+  ]
+}
