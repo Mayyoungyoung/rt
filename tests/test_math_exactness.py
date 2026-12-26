@@ -32,6 +32,7 @@ from fcmopd.flow_sde import (
     FlowScheduleConfig,
     analytic_step_kl,
     evaluate_sde_trajectory,
+    pathwise_intra_kl_and_det_mse,
     sample_sde_trajectory,
     step_transition_params,
 )
@@ -345,10 +346,166 @@ def test_bidirectional_dual_controller():
     )
 
 
+def test_pathwise_intra_equivalence_and_variance_reduction():
+    """PROPOSITION 1 CHECK: Pathwise intra-chunk future KL matches exact FD and slashes variance!
+
+    Verifies on a 10-step nonlinear Rectified Flow denoising chain (ddpm_memoryless_scaled):
+      1. `pathwise_intra_kl_and_det_mse` matches the exact central finite-difference gradient
+         of E[sum_{j=0}^{M-1} KL_j] to < 1% relative error (whereas myopic KL is heavily biased).
+      2. At realistic minibatch size B=64, measures the exact gradient variance ratio between
+         Score-Function Intra-Chunk (FC-MOPD v1) and Pathwise Intra-Chunk (FC-MOPD v2).
+    """
+    cfg = FlowScheduleConfig(
+        num_steps=10,
+        noise_method="ddpm_memoryless_scaled",
+        noise_scale=0.45,
+        kl_per_dim=True,
+    )
+    D = 4
+
+    def teacher_vel(x, t_batch):
+        # Smooth nonlinear teacher velocity field with non-trivial manifold curvature
+        t_v = t_batch.view(-1, 1)
+        return -0.9 * x + 0.8 * torch.sin(1.6 * x) + 0.5 * (1.0 - t_v)
+
+    theta0 = torch.tensor([-0.35, 0.40, 0.20], dtype=torch.float32)
+
+    def make_student_vel(theta):
+        def _fn(x, t_batch):
+            t_v = t_batch.view(-1, 1)
+            return theta[0] * x + theta[1] * torch.tanh(x) + theta[2] * (1.0 - t_v)
+        return _fn
+
+    # 1. Exact FD check using common random numbers (CRN)
+    B_fd = 16000
+    gen_fd = torch.Generator().manual_seed(777)
+    x_init_fd = torch.randn(B_fd, D, generator=gen_fd)
+    eps_fd = torch.randn(B_fd, cfg.num_steps - 1, D, generator=gen_fd)
+
+    def eval_J(th_vec):
+        with torch.no_grad():
+            kl_b, _, _ = pathwise_intra_kl_and_det_mse(
+                make_student_vel(th_vec), teacher_vel, x_init_fd, cfg, eps_steps=eps_fd
+            )
+            return kl_b.mean().item()
+
+    g_fd = torch.zeros_like(theta0)
+    h = 1e-3
+    for k in range(3):
+        tp = theta0.clone(); tp[k] += h
+        tm = theta0.clone(); tm[k] -= h
+        g_fd[k] = (eval_J(tp) - eval_J(tm)) / (2.0 * h)
+
+    # Pathwise gradient on the exact same CRN batch
+    th_p = theta0.clone().requires_grad_(True)
+    kl_pw, _, _ = pathwise_intra_kl_and_det_mse(
+        make_student_vel(th_p), teacher_vel, x_init_fd, cfg, eps_steps=eps_fd
+    )
+    g_pw = torch.autograd.grad(kl_pw.mean(), th_p)[0]
+
+    # Myopic gradient on the exact same rollout path (no backprop through x_t)
+    th_m = theta0.clone().requires_grad_(True)
+    with torch.no_grad():
+        _, xp_fd, _ = sample_sde_trajectory(make_student_vel(theta0), x_init_fd, cfg)
+    # Re-evaluate deterministically on same x_init_fd, eps_fd path
+    # Build exact x_path matching eps_fd:
+    t_cur, w0, w1, s_std, _ = step_transition_params(cfg, device="cpu", dtype=torch.float32)
+    with torch.no_grad():
+        xt = x_init_fd.clone()
+        pts = [xt.clone()]
+        for i in range(cfg.num_steps):
+            tb = torch.full((B_fd,), float(t_cur[i].item()))
+            vs = make_student_vel(theta0)(xt, tb)
+            mu = w0[i] * (xt - t_cur[i] * vs) + w1[i] * (xt + (1.0 - t_cur[i]) * vs)
+            xt = mu + s_std[i] * eps_fd[:, i] if i < cfg.num_steps - 1 else mu
+            pts.append(xt.clone())
+        xp_crn = torch.stack(pts, dim=1)
+
+    def stu_all(x_in, t_all):
+        B_, N_ = x_in.shape[:2]
+        return make_student_vel(th_m)(x_in.reshape(B_ * N_, D), t_all.reshape(B_ * N_)).reshape(B_, N_, D)
+
+    def tea_all(x_in, t_all):
+        B_, N_ = x_in.shape[:2]
+        return teacher_vel(x_in.reshape(B_ * N_, D), t_all.reshape(B_ * N_)).reshape(B_, N_, D)
+
+    v_s_m, _ = evaluate_sde_trajectory(stu_all, xp_crn, cfg)
+    with torch.no_grad():
+        v_t_m, _ = evaluate_sde_trajectory(tea_all, xp_crn, cfg)
+    kl_m = analytic_step_kl(v_s_m[:, :-1], v_t_m[:, :-1], cfg).sum(dim=-1).mean()
+    g_myopic = torch.autograd.grad(kl_m, th_m)[0]
+
+    err_myopic = (g_myopic - g_fd).norm().item() / g_fd.norm().item()
+    err_pw = (g_pw - g_fd).norm().item() / g_fd.norm().item()
+
+    # 2. Finite-batch (B=64) empirical gradient variance: Score-Function vs Pathwise!
+    B_var = 64
+    n_trials = 80
+    grads_sf = []
+    grads_pw = []
+    torch.manual_seed(2026)
+    for _ in range(n_trials):
+        x0 = torch.randn(B_var, D)
+        eps_b = torch.randn(B_var, cfg.num_steps - 1, D)
+
+        # Pathwise estimator
+        th1 = theta0.clone().requires_grad_(True)
+        kl_b, _, _ = pathwise_intra_kl_and_det_mse(
+            make_student_vel(th1), teacher_vel, x0, cfg, eps_steps=eps_b
+        )
+        grads_pw.append(torch.autograd.grad(kl_b.mean(), th1)[0].detach())
+
+        # Score-Function (REINFORCE + LOO step-mean baseline) estimator on exact same trajectory
+        with torch.no_grad():
+            xt = x0.clone()
+            pts = [xt.clone()]
+            for i in range(cfg.num_steps):
+                tb = torch.full((B_var,), float(t_cur[i].item()))
+                vs = make_student_vel(theta0)(xt, tb)
+                mu = w0[i] * (xt - t_cur[i] * vs) + w1[i] * (xt + (1.0 - t_cur[i]) * vs)
+                xt = mu + s_std[i] * eps_b[:, i] if i < cfg.num_steps - 1 else mu
+                pts.append(xt.clone())
+            xp_b = torch.stack(pts, dim=1)
+
+        th2 = theta0.clone().requires_grad_(True)
+
+        def stu_all2(x_in, t_all):
+            B_, N_ = x_in.shape[:2]
+            return make_student_vel(th2)(x_in.reshape(B_ * N_, D), t_all.reshape(B_ * N_)).reshape(B_, N_, D)
+
+        v_s2, lp2 = evaluate_sde_trajectory(stu_all2, xp_b, cfg)
+        with torch.no_grad():
+            v_t2, _ = evaluate_sde_trajectory(tea_all, xp_b, cfg)
+        kl_s2 = analytic_step_kl(v_s2[:, :-1], v_t2[:, :-1], cfg)  # [B, M]
+        fut_in = compute_intra_chunk_future_kl(kl_s2.detach())
+        # LOO centering baseline
+        loo = (fut_in.sum(dim=0, keepdim=True) - fut_in) / float(B_var - 1)
+        surr = (kl_s2.sum(dim=-1) + (lp2 * (fut_in - loo)).sum(dim=-1)).mean()
+        grads_sf.append(torch.autograd.grad(surr, th2)[0].detach())
+
+    mat_pw = torch.stack(grads_pw, dim=0)
+    mat_sf = torch.stack(grads_sf, dim=0)
+    var_pw = mat_pw.var(dim=0).sum().item()
+    var_sf = mat_sf.var(dim=0).sum().item()
+    var_ratio = var_sf / max(var_pw, 1e-12)
+
+    print("  [Proposition 1: Pathwise Intra-Chunk Equivalence & Variance Reduction]")
+    print(f"    FD grad:       {[round(x, 4) for x in g_fd.tolist()]}")
+    print(f"    Myopic grad:   {[round(x, 4) for x in g_myopic.tolist()]} (rel_err={err_myopic:.4f})")
+    print(f"    Pathwise grad: {[round(x, 4) for x in g_pw.tolist()]} (rel_err={err_pw:.6f})")
+    print(f"    Batch B={B_var} total grad variance: ScoreFunc={var_sf:.4f} vs Pathwise={var_pw:.4f} -> {var_ratio:.1f}x REDUCTION!")
+
+    assert err_myopic > 0.25, f"Expected myopic bias > 0.25, got {err_myopic}"
+    assert err_pw < 0.01, f"Pathwise gradient must match FD (<1%), got {err_pw}"
+    assert var_ratio > 10.0, f"Expected >10x variance reduction, got {var_ratio:.1f}x"
+    print(f"[PASS] test_pathwise_intra_equivalence_and_variance_reduction (err={err_pw:.2e}, {var_ratio:.1f}x variance reduction)")
+
+
 if __name__ == "__main__":
     test_ddpm_marginal_preservation()
     test_sample_vs_evaluate_logprob_parity()
     test_exact_two_level_future_kl_product_rule()
+    test_pathwise_intra_equivalence_and_variance_reduction()
     test_timeout_bootstrap_and_zero_double_counting()
     test_bidirectional_dual_controller()
     print("\nALL MATHEMATICAL EXACTNESS TESTS PASSED!")

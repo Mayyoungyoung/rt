@@ -50,6 +50,10 @@ class FCMOPDLossConfig:
     ablate_multiply_wk_into_ppo: bool = False
     # Only for Ablation A2: disable terminal MSE or leave tail steps unsupervised
     unsupervised_tail_steps: int = 0
+    # Unified Lagrangian scaling: scale terminal det MSE proportionally to beta_k / det_beta_ref
+    # so weak-teacher clusters smoothly unlock their final action when beta_k -> beta_min!
+    scale_det_with_beta: bool = False
+    det_beta_ref: float = 0.50
 
 
 def compute_fcmopd_loss(
@@ -74,22 +78,29 @@ def compute_fcmopd_loss(
     ppo_active: bool = True,
     sample_weights_batch: Optional[torch.Tensor] = None,
     x_path: Optional[torch.Tensor] = None,
+    loss_kl_override: Optional[torch.Tensor] = None,
+    loss_det_override: Optional[torch.Tensor] = None,
 ) -> Dict[str, torch.Tensor]:
     """Compute unified actor + distillation + dual-head critic loss."""
     B, N = v_student_all.shape[:2]
     M = N - 1
     device = v_student_all.device
 
-    # 1. Analytic SDE path KL on stochastic steps i = 0..M-1
-    kl_steps = analytic_step_kl(v_student_all[:, :M], v_teacher_all[:, :M], flow_cfg)  # [B, M]
-    if loss_cfg.unsupervised_tail_steps > 0:
-        # Ablation A2: zero out last K stochastic steps to reproduce terminal drift bug
-        keep = max(0, M - loss_cfg.unsupervised_tail_steps)
-        kl_steps = kl_steps[:, :keep]
-    loss_kl_per_sample = kl_steps.sum(dim=-1)  # [B]
+    # 1. Analytic (or Pathwise Reparameterized) SDE path KL on stochastic steps i = 0..M-1
+    if loss_kl_override is not None:
+        loss_kl_per_sample = loss_kl_override.float()
+    else:
+        kl_steps = analytic_step_kl(v_student_all[:, :M], v_teacher_all[:, :M], flow_cfg)  # [B, M]
+        if loss_cfg.unsupervised_tail_steps > 0:
+            # Ablation A2: zero out last K stochastic steps to reproduce terminal drift bug
+            keep = max(0, M - loss_cfg.unsupervised_tail_steps)
+            kl_steps = kl_steps[:, :keep]
+        loss_kl_per_sample = kl_steps.sum(dim=-1)  # [B]
 
     # 2. Terminal deterministic velocity MSE on final step i = N-1
-    if loss_cfg.lambda_det > 0.0 and loss_cfg.unsupervised_tail_steps == 0:
+    if loss_det_override is not None:
+        loss_det_per_sample = loss_det_override.float() if (loss_cfg.lambda_det > 0.0 and loss_cfg.unsupervised_tail_steps == 0) else torch.zeros(B, device=device, dtype=torch.float32)
+    elif loss_cfg.lambda_det > 0.0 and loss_cfg.unsupervised_tail_steps == 0:
         loss_det_per_sample = terminal_det_mse(v_student_all[:, -1], v_teacher_all[:, -1], flow_cfg)
     else:
         loss_det_per_sample = torch.zeros(B, device=device, dtype=torch.float32)
@@ -170,12 +181,17 @@ def compute_fcmopd_loss(
             + (alpha * loss_cfg.lambda_det) * loss_det_per_sample
         ).mean()
     else:
-        # G2 (mopd_env_ppo) and G3 (fc_mopd):
-        # L(theta) = L_PPO(theta; A_{t,i}) + beta_k * L_KL^SDE(theta) + lambda * L_MSE^det(theta)
+        # G2 (mopd_env_ppo) and G3/v2 (fc_mopd):
+        # Unified Lagrangian: L_PPO(theta; A_{t,i}) + beta_k * L_KL + det_w * L_MSE^det
+        det_w = (
+            (beta_batch / max(float(loss_cfg.det_beta_ref), 1e-4)) * loss_cfg.lambda_det
+            if loss_cfg.scale_det_with_beta
+            else loss_cfg.lambda_det
+        )
         policy_obj = (
             loss_ppo_per_sample
             + beta_batch * loss_kl_per_sample
-            + loss_cfg.lambda_det * loss_det_per_sample
+            + det_w * loss_det_per_sample
         ).mean()
 
     # 5. Multi-head critic losses (Huber/MSE)

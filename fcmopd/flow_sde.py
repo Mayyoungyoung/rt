@@ -222,6 +222,7 @@ def analytic_step_kl(
     v_teacher: torch.Tensor,
     cfg: FlowScheduleConfig,
     step_indices: Optional[torch.Tensor] = None,
+    detach_teacher: bool = True,
 ) -> torch.Tensor:
     """Exact closed-form Gaussian transition KL for stochastic steps i in 0..N-2.
 
@@ -256,7 +257,8 @@ def analytic_step_kl(
 
     # Slice active action dimensions (keep leading [B, M] dims intact)
     v_s = slice_active_action(v_student, cfg).float()
-    v_t = slice_active_action(v_teacher.detach(), cfg).float()
+    v_t_raw = v_teacher.detach() if detach_teacher else v_teacher
+    v_t = slice_active_action(v_t_raw, cfg).float()
     sq_diff = (v_s - v_t) ** 2
     reduce_dims = tuple(range(2, sq_diff.ndim))
     sq_norm = sq_diff.sum(dim=reduce_dims)  # [B, M]
@@ -275,6 +277,7 @@ def terminal_det_mse(
     v_student_last: torch.Tensor,
     v_teacher_last: torch.Tensor,
     cfg: FlowScheduleConfig,
+    detach_teacher: bool = True,
 ) -> torch.Tensor:
     """Deterministic boundary velocity MSE on the final step i = N-1.
 
@@ -282,9 +285,102 @@ def terminal_det_mse(
         mse_per_sample: [B] mean squared velocity error over active action dims.
     """
     v_s = slice_active_action(v_student_last, cfg).float()
-    v_t = slice_active_action(v_teacher_last.detach(), cfg).float()
+    v_t_raw = v_teacher_last.detach() if detach_teacher else v_teacher_last
+    v_t = slice_active_action(v_t_raw, cfg).float()
     reduce_dims = tuple(range(1, v_s.ndim))
     return ((v_s - v_t) ** 2).mean(dim=reduce_dims)
+
+
+def pathwise_intra_kl_and_det_mse(
+    student_velocity_fn: Callable[[torch.Tensor, torch.Tensor], torch.Tensor],
+    teacher_velocity_fn: Callable[[torch.Tensor, torch.Tensor], torch.Tensor],
+    x_init: torch.Tensor,
+    cfg: FlowScheduleConfig,
+    *,
+    eps_steps: Optional[torch.Tensor] = None,
+    x_path_rollout: Optional[torch.Tensor] = None,
+    intra_discount: float = 1.0,
+    detach_teacher_input: bool = False,
+    unsupervised_tail_steps: int = 0,
+) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Exact (optionally discounted & rollout-anchored) pathwise intra-chunk KL + terminal MSE.
+
+    Differentiates sum_{j=0}^{M-1} KL(p_theta(.|x_j(theta)) || p_T(.|x_j(theta)))
+    and L_MSE^det(x_{N-1}(theta)) directly through the differentiable N-step flow
+    denoising chain x_0 -> x_1(theta) -> ... -> x_N(theta).
+
+    Key features:
+      - When `x_path_rollout` ([B, N+1, ...]) is provided, anchors forward states
+        strictly to the exact on-policy rollout path via x_{i+1} = mu_i + (x_{i+1}^old - mu_i.detach()),
+        preserving exact pathwise Jacobians d x_{i+1} / d theta with zero re-sampling mismatch.
+      - `intra_discount` (gamma_intra in [0, 1]) exponentially discounts k-step-ahead
+        pathwise Jacobians by gamma_intra^k (exact intra-chunk analogue of RL gamma),
+        preventing multi-step neural-teacher Jacobian exploitation while keeping exact
+        zero-score-variance short-horizon intra-chunk lookahead!
+
+    Returns:
+        loss_kl_per_sample:  [B] pathwise differentiable intra-chunk path KL
+        loss_det_per_sample: [B] pathwise differentiable terminal boundary MSE
+        kl_steps_detached:   [B, M] per-step analytic KL values (for logging/diagnostics)
+    """
+    B = x_init.shape[0]
+    device = x_init.device
+    dtype = x_init.dtype
+    N = cfg.num_steps
+    M = N - 1
+    t_cur, w0, w1, s, _ = step_transition_params(cfg, device=device, dtype=torch.float32)
+
+    x_t = x_path_rollout[:, 0].detach() if x_path_rollout is not None else x_init.detach()
+    v_s_list = []
+    v_t_list = []
+
+    for i in range(N):
+        t_batch = torch.full((B,), float(t_cur[i].item()), device=device, dtype=dtype)
+        v_s = student_velocity_fn(x_t, t_batch)
+        x_for_t = x_t.detach() if detach_teacher_input else x_t
+        v_t = teacher_velocity_fn(x_for_t, t_batch)
+        v_s_list.append(v_s)
+        v_t_list.append(v_t)
+
+        if i < N - 1:
+            x_f = x_t.float()
+            v_f = v_s.float()
+            ti = t_cur[i]
+            x0_hat = x_f - ti * v_f
+            x1_hat = x_f + (1.0 - ti) * v_f
+            mu = w0[i] * x0_hat + w1[i] * x1_hat
+            if x_path_rollout is not None:
+                # Exact on-policy rollout-anchored reparameterization (exact forward + exact Jacobian!)
+                x_next_f = mu + (x_path_rollout[:, i + 1].float().detach() - mu.detach())
+            else:
+                si = s[i]
+                if float(si.item()) > 0.0:
+                    eps_i = eps_steps[:, i].float().detach() if eps_steps is not None else torch.randn_like(x_f)
+                    x_next_f = mu + si * eps_i
+                else:
+                    x_next_f = mu
+            if float(intra_discount) < 1.0:
+                gd = float(intra_discount)
+                x_next_f = gd * x_next_f + (1.0 - gd) * x_next_f.detach()
+            x_t = x_next_f.to(dtype=dtype)
+
+    v_s_all = torch.stack(v_s_list, dim=1)  # [B, N, ...]
+    v_t_all = torch.stack(v_t_list, dim=1)  # [B, N, ...]
+
+    kl_steps = analytic_step_kl(
+        v_s_all[:, :M], v_t_all[:, :M], cfg, detach_teacher=detach_teacher_input
+    )  # [B, M]
+    if unsupervised_tail_steps > 0:
+        keep = max(0, M - unsupervised_tail_steps)
+        kl_steps_eff = kl_steps[:, :keep]
+        loss_det = torch.zeros(B, device=device, dtype=torch.float32)
+    else:
+        kl_steps_eff = kl_steps
+        loss_det = terminal_det_mse(
+            v_s_all[:, -1], v_t_all[:, -1], cfg, detach_teacher=detach_teacher_input
+        )
+    loss_kl = kl_steps_eff.sum(dim=-1)
+    return loss_kl, loss_det, kl_steps.detach()
 
 
 @torch.no_grad()

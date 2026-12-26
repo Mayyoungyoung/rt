@@ -160,6 +160,7 @@ def evaluate_pi05_domain(
     max_steps_libero: int = 400,
     seed_base: int = 9000,
     device: str = "cuda",
+    batch_size_mw: int = 4,
 ) -> Dict[str, object]:
     vla.eval()
     task_sr: Dict[str, float] = {}
@@ -168,35 +169,47 @@ def evaluate_pi05_domain(
     if domain == "metaworld":
         tasks = [item for lst in MW_ACTIVE_CLUSTERS.values() for item in lst]
         for tidx, (env_name, prompt) in enumerate(tasks):
-            env = make_mw_env(env_name)
             succ = 0
             gen = torch.Generator(device=device).manual_seed(seed_base + tidx)
-            for ep in range(episodes_per_task):
-                raw_obs, _ = env.reset(seed=seed_base + tidx * 100 + ep)
-                for _ in range(15):
-                    raw_obs, _, _, _, _ = env.step(np.zeros(4, dtype=np.float32))
-                elapsed, chunks, ok = 0, 0, False
-                while elapsed < max_steps_mw:
-                    img = np.ascontiguousarray(env.render()[::-1, ::-1])
-                    st = np.asarray(raw_obs[:4], dtype=np.float32)
-                    obs_b = vla.build_observation([img], [prompt], [st], stats, device=device)
+            for ep_start in range(0, episodes_per_task, batch_size_mw):
+                ep_ids = list(range(ep_start, min(ep_start + batch_size_mw, episodes_per_task)))
+                W = len(ep_ids)
+                envs_w = [make_mw_env(env_name) for _ in range(W)]
+                raw_obs_w = []
+                for k_i, ep in enumerate(ep_ids):
+                    ro, _ = envs_w[k_i].reset(seed=seed_base + tidx * 100 + ep)
+                    for _ in range(15):
+                        ro, _, _, _, _ = envs_w[k_i].step(np.zeros(4, dtype=np.float32))
+                    raw_obs_w.append(ro)
+                elapsed_w = [0] * W
+                chunks_w = [0] * W
+                ok_w = [False] * W
+                done_w = [False] * W
+                while not all(done_w):
+                    active = [k_i for k_i in range(W) if not done_w[k_i]]
+                    imgs = [np.ascontiguousarray(envs_w[k_i].render()[::-1, ::-1]) for k_i in active]
+                    sts = [np.asarray(raw_obs_w[k_i][:4], dtype=np.float32) for k_i in active]
+                    obs_b = vla.build_observation(imgs, [prompt] * len(active), sts, stats, device=device)
                     x0, _, _, _ = vla.sample_actions(obs_b, flow_cfg, generator=gen)
-                    chunks += 1
-                    acts = stats.unnormalize_actions(x0[0].float().cpu().numpy())
-                    for h in range(stats.action_chunk):
-                        act = np.clip(acts[h], -1.0, 1.0).astype(np.float32)
-                        raw_obs, _, _, _, info = env.step(act)
-                        elapsed += 1
-                        if float(info.get("success", 0.0)) > 0.5:
-                            ok = True
-                            break
-                        if elapsed >= max_steps_mw:
-                            break
-                    if ok:
-                        break
-                succ += int(ok)
-                ep_lens.append(chunks)
-            env.close()
+                    x0_np = x0.float().cpu().numpy()
+                    for lk, k_i in enumerate(active):
+                        chunks_w[k_i] += 1
+                        acts = stats.unnormalize_actions(x0_np[lk])
+                        for h in range(stats.action_chunk):
+                            act = np.clip(acts[h], -1.0, 1.0).astype(np.float32)
+                            raw_obs_w[k_i], _, _, _, info = envs_w[k_i].step(act)
+                            elapsed_w[k_i] += 1
+                            if float(info.get("success", 0.0)) > 0.5:
+                                ok_w[k_i] = True
+                                done_w[k_i] = True
+                                break
+                            if elapsed_w[k_i] >= max_steps_mw:
+                                done_w[k_i] = True
+                                break
+                for k_i in range(W):
+                    envs_w[k_i].close()
+                    succ += int(ok_w[k_i])
+                    ep_lens.append(chunks_w[k_i])
             task_sr[env_name] = succ / float(episodes_per_task)
     elif domain == "libero_10":
         for tidx in range(10):
@@ -246,8 +259,9 @@ def evaluate_pi05_domain(
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--exp", type=str, required=True, choices=["G1_velocity_mopd", "G2_mopd_env_ppo", "G3_fc_mopd_fixed", "G4_reopd", "fc_mopd_full"])
+    parser.add_argument("--exp", type=str, required=True, choices=["G1_velocity_mopd", "G2_mopd_env_ppo", "G3_fc_mopd_fixed", "G4_reopd", "fc_mopd_full", "fc_mopd_v2"])
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--rollout-batch", type=int, default=4, help="Parallel MetaWorld rollout wave size for batched 3.6B inference")
     parser.add_argument("--domains", type=str, nargs="+", default=["metaworld"])
     parser.add_argument("--rlinf-root", type=str, default="/root/rivermind-data/rlinf_min")
     parser.add_argument("--tokenizer", type=str, default="/root/rivermind-data/paligemma_tokenizer.model")
@@ -266,10 +280,12 @@ def main():
     parser.add_argument("--noise-method", type=str, default="ddpm_cps")
     parser.add_argument("--noise-scale", type=float, default=0.20)
     parser.add_argument("--eval-eps", type=int, default=5)
+    parser.add_argument("--eval-every", type=int, default=5)
     parser.add_argument("--skip-init-eval", action="store_true")
     parser.add_argument("--critic-warmup", type=int, default=1)
     parser.add_argument("--task-set", type=str, default="hard", choices=["standard", "hard"])
     parser.add_argument("--out-dir", type=str, default="/root/rivermind-data/results/pi05")
+    parser.add_argument("--out-tag", type=str, default="", help="Optional prefix tag for output JSON filename")
     args = parser.parse_args()
 
     global MW_ACTIVE_CLUSTERS
@@ -386,19 +402,20 @@ def main():
             for p, m in zip(actor_params, actor_masters):
                 p.data.copy_(m.data.to(dtype=p.dtype))
 
-    dual_mode = "dual_bidirectional" if args.exp == "fc_mopd_full" else ("global_anneal" if args.exp == "G4_reopd" else "fixed")
+    dual_mode = "dual_bidirectional" if args.exp in ("fc_mopd_full", "fc_mopd_v2") else ("global_anneal" if args.exp == "G4_reopd" else "fixed")
     dual_ctrl = ClusterDualController(
         cluster_ids=sorted(cluster_domains.keys()),
         teacher_sr=teacher_sr_prior,
         cfg=DualConstraintConfig(
             mode=dual_mode,
             beta_init=args.base_beta,
-            beta_min=0.10,
-            beta_max=1.25,
+            beta_min=0.05 if args.exp == "fc_mopd_v2" else 0.10,
+            beta_max=1.35 if args.exp == "fc_mopd_v2" else 1.25,
             alpha_beta=0.15,
             delta_init=0.4,
             delta_min=0.05,
             delta_max=4.0,
+            hold_beta_floor_when_lagging=(args.exp == "fc_mopd_v2"),
             w_min=0.22,
             total_rounds=args.rounds,
         ),
@@ -410,8 +427,10 @@ def main():
         "G3_fc_mopd_fixed": ("fc_mopd", True, True),
         "G4_reopd": ("reopd", False, False),
         "fc_mopd_full": ("fc_mopd", True, True),
+        "fc_mopd_v2": ("fc_mopd", False, True),
     }
     active_method, use_intra, use_inter = method_map[args.exp]
+    is_v2 = args.exp == "fc_mopd_v2"
 
     flow_cfgs = {
         dom: FlowScheduleConfig(
@@ -454,11 +473,11 @@ def main():
 
     for r in range(args.rounds):
         t_r0 = time.time()
-        ep_alloc = dual_ctrl.allocate_episodes(args.eps_per_round) if args.exp == "fc_mopd_full" else {
+        ep_alloc = dual_ctrl.allocate_episodes(args.eps_per_round) if args.exp in ("fc_mopd_full", "fc_mopd_v2") else {
             cid: max(1, args.eps_per_round // len(cluster_domains)) for cid in sorted(cluster_domains.keys())
         }
 
-        # 1. Online SDE Rollout (Student on GPU)
+        # 1. Online SDE Rollout (Student on GPU — batched parallel waves for MetaWorld!)
         student.eval()
         trajs: List[EpisodeTrajectory] = []
         step_records: List[dict] = []
@@ -468,63 +487,110 @@ def main():
             dom = cluster_domains[cid]
             stats = domain_stats[dom]
             fcfg = flow_cfgs[dom]
-            for ep_i in range(n_eps):
-                ep_r, ep_term, ep_trunc = [], [], []
-                ep_ve, ep_vki, ep_vkint, ep_bi = [], [], [], []
-                ep_steps_local = []
-                ok = False
+            if dom == "metaworld":
+                tasks_c = MW_ACTIVE_CLUSTERS[cid]
+                for ep_start in range(0, n_eps, args.rollout_batch):
+                    ep_ids = list(range(ep_start, min(ep_start + args.rollout_batch, n_eps)))
+                    W = len(ep_ids)
+                    slot_tasks = [tasks_c[ep_i % len(tasks_c)] for ep_i in ep_ids]
+                    envs_w = [make_mw_env(en) for en, _ in slot_tasks]
+                    raw_obs_w = []
+                    for k_i in range(W):
+                        ro, _ = envs_w[k_i].reset(seed=int(rng.integers(0, 50000)))
+                        for _ in range(15):
+                            ro, _, _, _, _ = envs_w[k_i].step(np.zeros(4, dtype=np.float32))
+                        raw_obs_w.append(ro)
+                    elapsed_w = [0] * W
+                    ok_w = [False] * W
+                    done_w = [False] * W
+                    ep_r_w = [[] for _ in range(W)]
+                    ep_term_w = [[] for _ in range(W)]
+                    ep_trunc_w = [[] for _ in range(W)]
+                    ep_ve_w = [[] for _ in range(W)]
+                    ep_vki_w = [[] for _ in range(W)]
+                    ep_vkint_w = [[] for _ in range(W)]
+                    ep_bi_w = [[] for _ in range(W)]
+                    ep_steps_w = [[] for _ in range(W)]
+                    ve_last_w = [0.0] * W
+                    vki_last_w = [0.0] * W
 
-                if dom == "metaworld":
-                    env_name, prompt = MW_ACTIVE_CLUSTERS[cid][ep_i % len(MW_ACTIVE_CLUSTERS[cid])]
-                    env = make_mw_env(env_name)
-                    raw_obs, _ = env.reset(seed=int(rng.integers(0, 50000)))
-                    for _ in range(15):
-                        raw_obs, _, _, _, _ = env.step(np.zeros(4, dtype=np.float32))
-                    elapsed = 0
                     with torch.no_grad():
-                        while elapsed < 200:
-                            img = np.ascontiguousarray(env.render()[::-1, ::-1])
-                            st = np.asarray(raw_obs[:4], dtype=np.float32)
-                            obs_b = student.build_observation([img], [prompt], [st], stats, device=device)
+                        while not all(done_w):
+                            active = [k_i for k_i in range(W) if not done_w[k_i]]
+                            imgs = [np.ascontiguousarray(envs_w[k_i].render()[::-1, ::-1]) for k_i in active]
+                            prompts_a = [slot_tasks[k_i][1] for k_i in active]
+                            sts = [np.asarray(raw_obs_w[k_i][:4], dtype=np.float32) for k_i in active]
+                            obs_b = student.build_observation(imgs, prompts_a, sts, stats, device=device)
                             x0, x_path, lp_s, pooled = student.sample_actions(obs_b, fcfg)
                             v_e, v_ki, v_kint, b_int = student.critic(pooled)
+                            x0_np = x0.float().cpu().numpy()
+                            xp_cpu, lp_cpu = x_path.cpu(), lp_s.cpu()
+                            ve_cpu, vki_cpu, vkint_cpu, bi_cpu = v_e.cpu().tolist(), v_ki.cpu().tolist(), v_kint.cpu().tolist(), b_int.cpu()
 
-                            acts = stats.unnormalize_actions(x0[0].float().cpu().numpy())
-                            for h in range(stats.action_chunk):
-                                act = np.clip(acts[h], -1.0, 1.0).astype(np.float32)
-                                raw_obs, _, _, _, info = env.step(act)
-                                elapsed += 1
-                                if float(info.get("success", 0.0)) > 0.5:
-                                    ok = True
-                                    break
-                                if elapsed >= 200:
-                                    break
-
-                            terminated = ok
-                            truncated = (not ok) and (elapsed >= 200)
-                            ep_r.append(1.0 if ok else 0.0)
-                            ep_term.append(terminated)
-                            ep_trunc.append(truncated)
-                            ep_ve.append(float(v_e[0].item()))
-                            ep_vki.append(float(v_ki[0].item()))
-                            ep_vkint.append(float(v_kint[0].item()))
-                            ep_bi.append(b_int[0].cpu())
-                            ep_steps_local.append({
-                                "domain": dom, "cluster_id": cid, "base_img": img, "wrist_img": None,
-                                "prompt": prompt, "state": st, "x_path": x_path[0].cpu(), "logp_old": lp_s[0].cpu(),
-                            })
-                            if terminated or truncated:
-                                img_n = np.ascontiguousarray(env.render()[::-1, ::-1])
-                                st_n = np.asarray(raw_obs[:4], dtype=np.float32)
-                                obs_n = student.build_observation([img_n], [prompt], [st_n], stats, device=device)
+                            finished_now = []
+                            for lk, k_i in enumerate(active):
+                                acts = stats.unnormalize_actions(x0_np[lk])
+                                for h in range(stats.action_chunk):
+                                    act = np.clip(acts[h], -1.0, 1.0).astype(np.float32)
+                                    raw_obs_w[k_i], _, _, _, info = envs_w[k_i].step(act)
+                                    elapsed_w[k_i] += 1
+                                    if float(info.get("success", 0.0)) > 0.5:
+                                        ok_w[k_i] = True
+                                        break
+                                    if elapsed_w[k_i] >= 200:
+                                        break
+                                terminated = ok_w[k_i]
+                                truncated = (not ok_w[k_i]) and (elapsed_w[k_i] >= 200)
+                                ep_r_w[k_i].append(1.0 if ok_w[k_i] else 0.0)
+                                ep_term_w[k_i].append(terminated)
+                                ep_trunc_w[k_i].append(truncated)
+                                ep_ve_w[k_i].append(ve_cpu[lk])
+                                ep_vki_w[k_i].append(vki_cpu[lk])
+                                ep_vkint_w[k_i].append(vkint_cpu[lk])
+                                ep_bi_w[k_i].append(bi_cpu[lk])
+                                ep_steps_w[k_i].append({
+                                    "domain": dom, "cluster_id": cid, "base_img": imgs[lk], "wrist_img": None,
+                                    "prompt": prompts_a[lk], "state": sts[lk], "x_path": xp_cpu[lk], "logp_old": lp_cpu[lk],
+                                })
+                                if terminated or truncated:
+                                    done_w[k_i] = True
+                                    finished_now.append(k_i)
+                            if finished_now:
+                                imgs_n = [np.ascontiguousarray(envs_w[k_i].render()[::-1, ::-1]) for k_i in finished_now]
+                                prompts_n = [slot_tasks[k_i][1] for k_i in finished_now]
+                                sts_n = [np.asarray(raw_obs_w[k_i][:4], dtype=np.float32) for k_i in finished_now]
+                                obs_n = student.build_observation(imgs_n, prompts_n, sts_n, stats, device=device)
                                 _, _, _, pool_n = student.encode_prefix(obs_n)
                                 ve_n, vki_n, _, _ = student.critic(pool_n)
-                                v_env_last = float(ve_n[0].item())
-                                v_kl_last = float(vki_n[0].item())
-                                break
-                    env.close()
-                    t_name = env_name
-                else:
+                                for lk, k_i in enumerate(finished_now):
+                                    ve_last_w[k_i] = float(ve_n[lk].item())
+                                    vki_last_w[k_i] = float(vki_n[lk].item())
+
+                    for k_i in range(W):
+                        envs_w[k_i].close()
+                        succ_by_cluster[cid].append(1.0 if ok_w[k_i] else 0.0)
+                        step_records.extend(ep_steps_w[k_i])
+                        trajs.append(
+                            EpisodeTrajectory(
+                                cluster_id=cid, domain=dom, task_name=slot_tasks[k_i][0],
+                                success=1.0 if ok_w[k_i] else 0.0,
+                                r_env=torch.tensor(ep_r_w[k_i], dtype=torch.float32),
+                                terminated=torch.tensor(ep_term_w[k_i], dtype=torch.bool),
+                                truncated=torch.tensor(ep_trunc_w[k_i], dtype=torch.bool),
+                                kl_steps=torch.zeros((len(ep_r_w[k_i]), 9), dtype=torch.float32),
+                                v_env=torch.tensor(ep_ve_w[k_i], dtype=torch.float32),
+                                v_kl_incl=torch.tensor(ep_vki_w[k_i], dtype=torch.float32),
+                                v_kl_inter=torch.tensor(ep_vkint_w[k_i], dtype=torch.float32),
+                                v_env_next_last=ve_last_w[k_i], v_kl_incl_next_last=vki_last_w[k_i],
+                                b_intra_pred=torch.stack(ep_bi_w[k_i], dim=0),
+                            )
+                        )
+            else:
+                for ep_i in range(n_eps):
+                    ep_r, ep_term, ep_trunc = [], [], []
+                    ep_ve, ep_vki, ep_vkint, ep_bi = [], [], [], []
+                    ep_steps_local = []
+                    ok = False
                     tidx = ep_i % 10
                     env, prompt, init_states = make_libero_env(tidx, "libero_10")
                     env.seed(int(rng.integers(0, 50000)))
@@ -533,6 +599,7 @@ def main():
                     for _ in range(10):
                         raw_obs, _, _, _ = env.step([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0])
                     elapsed = 0
+                    v_env_last, v_kl_last = 0.0, 0.0
                     with torch.no_grad():
                         while elapsed < 400:
                             b_img, w_img, st = _libero_obs_to_rgb_state(raw_obs)
@@ -576,27 +643,22 @@ def main():
                                 break
                     env.close()
                     t_name = f"libero10_task{tidx}"
-
-                succ_by_cluster[cid].append(1.0 if ok else 0.0)
-                step_records.extend(ep_steps_local)
-                trajs.append(
-                    EpisodeTrajectory(
-                        cluster_id=cid,
-                        domain=dom,
-                        task_name=t_name,
-                        success=1.0 if ok else 0.0,
-                        r_env=torch.tensor(ep_r, dtype=torch.float32),
-                        terminated=torch.tensor(ep_term, dtype=torch.bool),
-                        truncated=torch.tensor(ep_trunc, dtype=torch.bool),
-                        kl_steps=torch.zeros((len(ep_r), 9), dtype=torch.float32),
-                        v_env=torch.tensor(ep_ve, dtype=torch.float32),
-                        v_kl_incl=torch.tensor(ep_vki, dtype=torch.float32),
-                        v_kl_inter=torch.tensor(ep_vkint, dtype=torch.float32),
-                        v_env_next_last=v_env_last,
-                        v_kl_incl_next_last=v_kl_last,
-                        b_intra_pred=torch.stack(ep_bi, dim=0),
+                    succ_by_cluster[cid].append(1.0 if ok else 0.0)
+                    step_records.extend(ep_steps_local)
+                    trajs.append(
+                        EpisodeTrajectory(
+                            cluster_id=cid, domain=dom, task_name=t_name, success=1.0 if ok else 0.0,
+                            r_env=torch.tensor(ep_r, dtype=torch.float32),
+                            terminated=torch.tensor(ep_term, dtype=torch.bool),
+                            truncated=torch.tensor(ep_trunc, dtype=torch.bool),
+                            kl_steps=torch.zeros((len(ep_r), 9), dtype=torch.float32),
+                            v_env=torch.tensor(ep_ve, dtype=torch.float32),
+                            v_kl_incl=torch.tensor(ep_vki, dtype=torch.float32),
+                            v_kl_inter=torch.tensor(ep_vkint, dtype=torch.float32),
+                            v_env_next_last=v_env_last, v_kl_incl_next_last=v_kl_last,
+                            b_intra_pred=torch.stack(ep_bi, dim=0),
+                        )
                     )
-                )
         t_roll = time.time() - t_r0
 
         # 2. Honest Offline Specialist Teacher Scoring (offload student to CPU, score domain-by-domain on GPU!)
@@ -669,25 +731,27 @@ def main():
             mask = cids_arr == cid
             mean_kl_c[cid] = float(kl_cache[mask].sum(dim=-1).mean().item()) if mask.any() else 0.0
         if not calibrated and dual_mode == "dual_bidirectional":
-            dual_ctrl.calibrate_initial_delta(mean_kl_c, factor=0.45)
+            dual_ctrl.calibrate_initial_delta(mean_kl_c, factor=0.12 if is_v2 else 0.45)
             calibrated = True
         t_teach = time.time() - t_tc0
 
-        # 3. Two-Level Future KL Credit Assignment (with James-Stein SNR variance damping)
+        # 3. Two-Level Future KL Credit Assignment (with James-Stein SNR variance damping + v2 Dominance Gate)
+        dom_gates = dual_ctrl.teacher_dominance_gates(margin=0.04, temp=0.15) if is_v2 else None
         batch_adv = compute_two_level_advantages(
             trajs,
             beta_by_cluster=dual_ctrl.beta,
             gamma=0.99,
             gae_lambda=0.95,
-            kl_gamma=0.85,
-            kl_gae_lambda=0.90,
+            kl_gamma=0.70 if is_v2 else 0.85,
+            kl_gae_lambda=0.50 if is_v2 else 0.90,
             use_intra_future_kl=use_intra,
             use_inter_future_kl=use_inter,
             bootstrap_on_truncation=True,
             use_critic_intra_baseline=(r >= args.critic_warmup),
             normalize_env_adv=False,
-            fut_kl_target_std=0.25,
+            fut_kl_target_std=0.06 if is_v2 else 0.25,
             clip_fut_kl_adv=5.0,
+            dominance_gate_by_cluster=dom_gates,
         )
 
         # 4. PPO + Analytic KL + Det MSE Update (Action Expert + 4-head Critic)
@@ -703,6 +767,7 @@ def main():
             value_loss_coef=0.5,
             reopd_alpha=reopd_alpha,
             reopd_directional_gate=True,
+            scale_det_with_beta=False,
         )
 
         # Group indices by domain so each micro-batch has uniform DomainNormStats & FlowScheduleConfig
@@ -799,7 +864,7 @@ def main():
             flush=True,
         )
 
-        if (r + 1) % 5 == 0 or r == args.rounds - 1:
+        if (r + 1) % args.eval_every == 0 or r == args.rounds - 1:
             ev_now = {}
             for dom in args.domains:
                 ev_now[dom] = {
@@ -811,7 +876,8 @@ def main():
 
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    out_file = out_dir / f"pi05_{args.exp}_seed{args.seed}.json"
+    tag_prefix = f"{args.out_tag}_" if args.out_tag else ""
+    out_file = out_dir / f"pi05_{tag_prefix}{args.exp}_seed{args.seed}.json"
     with open(out_file, "w", encoding="utf-8") as f:
         json.dump(
             {

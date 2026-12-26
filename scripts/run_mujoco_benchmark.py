@@ -62,6 +62,7 @@ from fcmopd.flow_sde import (
     FlowScheduleConfig,
     analytic_step_kl,
     evaluate_sde_trajectory,
+    pathwise_intra_kl_and_det_mse,
     sample_sde_trajectory,
 )
 from fcmopd.losses import FCMOPDLossConfig, compute_fcmopd_loss
@@ -259,6 +260,17 @@ def get_experiment_spec(exp_name: str, total_rounds: int, base_beta: float, nois
         "w_min": 0.22,
         "fut_kl_target_std": 0.25,
         "tdg_future_kl": False,
+        "use_pathwise_intra": False,
+        "intra_discount": 0.35,
+        "smooth_tdg": False,
+        "scale_det_with_beta": False,
+        "lagging_decay": 0.95,
+        "hold_beta_floor_when_lagging": False,
+        "delta_cal_factor": 0.45,
+        "kl_gamma": 0.85,
+        "kl_gae_lambda": 0.90,
+        "beta_min": 0.10,
+        "beta_max": 1.25,
         "inject_forgetting_round": None,
     }
     if exp_name == "G1_velocity_mopd":
@@ -287,6 +299,98 @@ def get_experiment_spec(exp_name: str, total_rounds: int, base_beta: float, nois
         spec["dual_mode"] = "dual_bidirectional"
         spec["use_dynamic_sampling"] = True
         spec["tdg_future_kl"] = True
+    elif exp_name == "G3_fc_mopd_v2_fixed":
+        spec["method"] = "fc_mopd"
+        spec["use_pathwise_intra"] = True
+        spec["intra_discount"] = 0.35
+        spec["use_intra"] = False   # Zero double-counting: intra-chunk is discounted pathwise!
+        spec["use_inter"] = True
+        spec["kl_gamma"] = 0.70
+        spec["kl_gae_lambda"] = 0.50
+        spec["fut_kl_target_std"] = 0.15
+        spec["scale_det_with_beta"] = True
+        spec["lambda_det"] = 0.50
+    elif exp_name == "fc_mopd_v2":
+        spec["method"] = "fc_mopd"
+        spec["dual_mode"] = "dual_bidirectional"
+        spec["use_dynamic_sampling"] = True
+        spec["use_pathwise_intra"] = True
+        spec["intra_discount"] = 0.35  # Rollout-anchored discounted pathwise intra-chunk!
+        spec["use_intra"] = False      # Zero double-counting with score-function intra!
+        spec["use_inter"] = True
+        spec["smooth_tdg"] = True      # Smooth teacher-dominance gate on inter-chunk future KL
+        spec["kl_gamma"] = 0.70
+        spec["kl_gae_lambda"] = 0.50
+        spec["fut_kl_target_std"] = 0.15
+        spec["scale_det_with_beta"] = True  # Unified Lagrangian: beta_k scales path KL + det MSE
+        spec["lambda_det"] = 0.50
+        spec["lagging_decay"] = 1.0    # Hold feasible calibrated target delta_k while climbing!
+        spec["hold_beta_floor_when_lagging"] = True
+        spec["delta_cal_factor"] = 0.60
+        spec["beta_min"] = 0.04
+        spec["beta_max"] = 1.35
+    elif exp_name == "fc_mopd_v2_no_inter":
+        spec["method"] = "fc_mopd"
+        spec["dual_mode"] = "dual_bidirectional"
+        spec["use_dynamic_sampling"] = True
+        spec["use_pathwise_intra"] = True
+        spec["intra_discount"] = 0.35
+        spec["use_intra"] = False
+        spec["use_inter"] = False
+        spec["scale_det_with_beta"] = True
+        spec["lambda_det"] = 0.50
+        spec["lagging_decay"] = 1.0
+        spec["hold_beta_floor_when_lagging"] = True
+        spec["delta_cal_factor"] = 0.60
+        spec["beta_min"] = 0.04
+        spec["beta_max"] = 1.35
+    elif exp_name == "fc_mopd_v2_plus":
+        # Flagship surgical unification:
+        #   - Proven strong-expert dual tightening (lagging_decay=0.95, beta_max=1.25 -> C0=91%+, C2=94%+)
+        #   - Rollout-Anchored Discounted Pathwise Intra-Chunk (gamma_intra=0.25 -> exact zero-score-variance lookahead!)
+        #   - Smooth Teacher-Dominance-Gated Low-Variance Inter-Chunk (g_1 -> 0 on weak teacher C1!)
+        #   - Unified beta-scaled terminal MSE (unlocks C1 terminal action as beta_1 -> 0.05!)
+        spec["method"] = "fc_mopd"
+        spec["dual_mode"] = "dual_bidirectional"
+        spec["use_dynamic_sampling"] = True
+        spec["use_pathwise_intra"] = True
+        spec["intra_discount"] = 0.25
+        spec["use_intra"] = False
+        spec["use_inter"] = True
+        spec["smooth_tdg"] = True
+        spec["kl_gamma"] = 0.70
+        spec["kl_gae_lambda"] = 0.50
+        spec["fut_kl_target_std"] = 0.15
+        spec["scale_det_with_beta"] = True
+        spec["lambda_det"] = 0.50
+        spec["lagging_decay"] = 0.95
+        spec["hold_beta_floor_when_lagging"] = False
+        spec["delta_cal_factor"] = 0.45
+        spec["beta_min"] = 0.05
+        spec["beta_max"] = 1.25
+    elif exp_name == "fc_mopd_v2_pathwise":
+        # Clean apples-to-apples flagship (identical dual [0.10, 1.25] & lambda_det=0.50 as A1_myopic_dual/fc_mopd_full):
+        #   - Proposition 1 Rollout-Anchored Discounted Pathwise Intra-Chunk (gamma_intra=0.25, 28x lower variance!)
+        #   - Smooth Teacher-Dominance-Gated Low-Variance Inter-Chunk (g_1 -> 0 on weak teacher C1, gentle std=0.08)
+        #   - Bidirectional Reversible Dual Controller (beta in [0.10, 1.25], decoupled sampling floor)
+        spec["method"] = "fc_mopd"
+        spec["dual_mode"] = "dual_bidirectional"
+        spec["use_dynamic_sampling"] = True
+        spec["use_pathwise_intra"] = True
+        spec["intra_discount"] = 0.25
+        spec["use_intra"] = False
+        spec["use_inter"] = True
+        spec["smooth_tdg"] = True
+        spec["kl_gamma"] = 0.70
+        spec["kl_gae_lambda"] = 0.50
+        spec["fut_kl_target_std"] = 0.08
+        spec["scale_det_with_beta"] = False
+        spec["lambda_det"] = 0.50
+        spec["lagging_decay"] = 0.95
+        spec["hold_beta_floor_when_lagging"] = False
+        spec["delta_cal_factor"] = 0.45
+        spec["beta_min"] = 0.10
+        spec["beta_max"] = 1.25
     elif exp_name == "pure_rl":
         spec["method"] = "pure_rl"
         spec["beta_init"] = 0.0
@@ -417,14 +521,16 @@ def run_single_experiment(
     dual_cfg = DualConstraintConfig(
         mode=spec["dual_mode"],
         beta_init=spec["beta_init"],
-        beta_min=0.10,
-        beta_max=1.25,
+        beta_min=spec["beta_min"],
+        beta_max=spec["beta_max"],
         alpha_beta=0.15,
         delta_init=1.0,
         delta_min=0.10,
         delta_max=8.0,
         relax_rate=1.20,
         tighten_rate=0.75,
+        lagging_decay=spec["lagging_decay"],
+        hold_beta_floor_when_lagging=spec["hold_beta_floor_when_lagging"],
         match_margin=0.04,
         regress_drop=0.06,
         w_min=spec["w_min"],
@@ -654,8 +760,7 @@ def run_single_experiment(
             mean_kl_by_cluster[cid] = float(all_kl_t[mask].sum(dim=-1).mean().item()) if mask.any() else 0.0
 
         if not calibrated_delta and spec["dual_mode"] in ("dual_bidirectional", "dual_monotone"):
-            # Calibrate initial KL budget delta_k cleanly to 0.75x initial empirical KL
-            dual_ctrl.calibrate_initial_delta(mean_kl_by_cluster, factor=0.45)
+            dual_ctrl.calibrate_initial_delta(mean_kl_by_cluster, factor=spec["delta_cal_factor"])
             calibrated_delta = True
 
         t_teach = time.time() - t_teach0
@@ -676,13 +781,14 @@ def run_single_experiment(
         else:
             beta_adv_map = dual_ctrl.beta
 
+        dom_gates = dual_ctrl.teacher_dominance_gates(margin=0.03, temp=0.12) if spec["smooth_tdg"] else None
         batch_adv = compute_two_level_advantages(
             trajs,
             beta_by_cluster=beta_adv_map,
             gamma=0.99,
             gae_lambda=0.95,
-            kl_gamma=0.85,
-            kl_gae_lambda=0.90,
+            kl_gamma=spec["kl_gamma"],
+            kl_gae_lambda=spec["kl_gae_lambda"],
             use_intra_future_kl=spec["use_intra"],
             use_inter_future_kl=spec["use_inter"],
             bootstrap_on_truncation=spec["bootstrap_trunc"],
@@ -690,9 +796,10 @@ def run_single_experiment(
             normalize_env_adv=False,
             fut_kl_target_std=spec["fut_kl_target_std"],
             clip_fut_kl_adv=5.0,
+            dominance_gate_by_cluster=dom_gates,
         )
 
-        # 5. PPO + Analytic KL + Terminal Det MSE + Multi-Head Critic Updates
+        # 5. PPO + Analytic (or Pathwise) KL + Terminal Det MSE + Multi-Head Critic Updates
         t_upd0 = time.time()
         student.train()
         ppo_active = (r >= critic_warmup_rounds) or (active_method == "velocity_mopd")
@@ -706,6 +813,7 @@ def run_single_experiment(
             reopd_directional_gate=True,
             ablate_multiply_wk_into_ppo=spec["ablate_wk_in_ppo"],
             unsupervised_tail_steps=spec["unsupervised_tail_steps"],
+            scale_det_with_beta=spec["scale_det_with_beta"],
         )
 
         metrics_acc: Dict[str, List[float]] = {
@@ -736,6 +844,31 @@ def run_single_experiment(
                 )
                 v_e_p, v_ki_p, v_kint_p, b_int_p = student.predict_values(ctx, detach_context=True)
 
+                kl_ov, det_ov = None, None
+                if spec["use_pathwise_intra"]:
+                    b_cids = batch_adv.cluster_ids[idx].to(device)
+                    kl_ov = torch.zeros(idx.numel(), device=device, dtype=torch.float32)
+                    det_ov = torch.zeros(idx.numel(), device=device, dtype=torch.float32)
+                    for cid_k, t_net in teachers.items():
+                        m_c = b_cids == cid_k
+                        if not m_c.any():
+                            continue
+                        with torch.no_grad():
+                            c_T_m = t_net.encode_context(b_obs[m_c], b_tid[m_c])
+                        ctx_m = ctx[m_c]
+                        kl_m, det_m, _ = pathwise_intra_kl_and_det_mse(
+                            lambda x_s, t_s, _c=ctx_m: student.predict_velocity(x_s, t_s, _c),
+                            lambda x_t, t_t, _tn=t_net, _ct=c_T_m: _tn.predict_velocity(x_t, t_t, _ct),
+                            b_xp[m_c, 0],
+                            flow_cfg,
+                            x_path_rollout=b_xp[m_c],
+                            intra_discount=spec["intra_discount"],
+                            detach_teacher_input=False,
+                            unsupervised_tail_steps=spec["unsupervised_tail_steps"],
+                        )
+                        kl_ov[m_c] = kl_m
+                        det_ov[m_c] = det_m
+
                 out_loss = compute_fcmopd_loss(
                     v_student_all=v_s_all,
                     v_teacher_all=b_vt,
@@ -761,6 +894,8 @@ def run_single_experiment(
                     ppo_active=ppo_epoch_active,
                     sample_weights_batch=b_wk,
                     x_path=b_xp,
+                    loss_kl_override=kl_ov,
+                    loss_det_override=det_ov,
                 )
 
                 optimizer.zero_grad()

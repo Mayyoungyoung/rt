@@ -36,7 +36,13 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from fcmopd.credit_assignment import EpisodeTrajectory, compute_two_level_advantages
-from fcmopd.flow_sde import FlowScheduleConfig, analytic_step_kl, evaluate_sde_trajectory, sample_sde_trajectory
+from fcmopd.flow_sde import (
+    FlowScheduleConfig,
+    analytic_step_kl,
+    evaluate_sde_trajectory,
+    pathwise_intra_kl_and_det_mse,
+    sample_sde_trajectory,
+)
 from fcmopd.losses import FCMOPDLossConfig, compute_fcmopd_loss
 from fcmopd.models.flow_mlp import FlowActionChunkPolicy
 from fcmopd.stats import mean_std, paired_bootstrap_test, wilcoxon_signed_rank_test
@@ -126,6 +132,13 @@ class AnalyticNarrowTeacher(nn.Module):
         ay = (1.0 - in_ood) * ay_safe + in_ood * ay_ood
         a = torch.stack([ax, ay], dim=-1)  # [B, 2]
         return a.unsqueeze(1).expand(-1, self.action_horizon, -1)
+
+    def predict_velocity(self, x_in: torch.Tensor, t_in: torch.Tensor, obs: torch.Tensor) -> torch.Tensor:
+        a_star = self.target_action(obs)  # [B, H, 2]
+        t_b = t_in.view(-1, 1, 1).clamp(min=0.15)
+        v_base = (x_in - a_star) / t_b
+        ridge = 0.65 * torch.tanh(2.5 * (x_in - a_star)) * (1.0 - t_b)
+        return v_base + ridge
 
     def predict_velocity_all_steps(self, x_in: torch.Tensor, t_in: torch.Tensor, obs: torch.Tensor) -> torch.Tensor:
         # Rectified Flow optimal velocity v_T(x_t, t) = (x_t - a*) / max(t, 0.15)
@@ -236,13 +249,16 @@ def run_method(method_name: str, seed: int, init_sd: dict, teacher: AnalyticNarr
     ode_cfg = FlowScheduleConfig(num_steps=10, noise_method="flow_ode", noise_scale=0.0)
     env = NarrowManifoldCorridorEnv()
 
+    use_pathwise = method_name in ("G3_fc_mopd_v2", "G3_fc_mopd_v2_intra")
     use_intra = method_name in ("G3_fc_mopd_fixed", "A1_intra_only", "A1_no_timeout_boot")
-    use_inter = method_name in ("G3_fc_mopd_fixed", "A1_inter_only", "A1_no_timeout_boot")
+    use_inter = method_name in ("G3_fc_mopd_fixed", "A1_inter_only", "A1_no_timeout_boot", "G3_fc_mopd_v2")
     boot_trunc = method_name != "A1_no_timeout_boot"
     base_method = {
         "G1_velocity_mopd": "velocity_mopd",
         "G2_mopd_env_ppo": "mopd_env_ppo",
         "G3_fc_mopd_fixed": "fc_mopd",
+        "G3_fc_mopd_v2": "fc_mopd",
+        "G3_fc_mopd_v2_intra": "fc_mopd",
         "G4_reopd": "reopd",
         "A1_intra_only": "fc_mopd",
         "A1_inter_only": "fc_mopd",
@@ -319,10 +335,13 @@ def run_method(method_name: str, seed: int, init_sd: dict, teacher: AnalyticNarr
         beta_adv = 0.35 if method_name != "G4_reopd" else beta_cur
         batch_adv = compute_two_level_advantages(
             trajs, beta_by_cluster={0: beta_adv}, gamma=0.98, gae_lambda=0.95,
-            kl_gamma=0.95, kl_gae_lambda=0.95,
+            kl_gamma=0.75 if use_pathwise else 0.95,
+            kl_gae_lambda=0.60 if use_pathwise else 0.95,
             use_intra_future_kl=use_intra, use_inter_future_kl=use_inter,
             bootstrap_on_truncation=boot_trunc, use_critic_intra_baseline=(r >= 2),
-            normalize_env_adv=False, fut_kl_target_std=0.35, clip_fut_kl_adv=5.0,
+            normalize_env_adv=False,
+            fut_kl_target_std=0.20 if use_pathwise else 0.35,
+            clip_fut_kl_adv=5.0,
         )
 
         student.train()
@@ -340,12 +359,22 @@ def run_method(method_name: str, seed: int, init_sd: dict, teacher: AnalyticNarr
                 if idx.numel() < 4:
                     continue
                 idx_d = idx.to(device)
-                ctx = student.encode_context(all_obs[idx_d], torch.zeros(idx.numel(), dtype=torch.long, device=device))
+                b_obs_d = all_obs[idx_d]
+                ctx = student.encode_context(b_obs_d, torch.zeros(idx.numel(), dtype=torch.long, device=device))
                 vs_all, lp_new = evaluate_sde_trajectory(
                     lambda xi, ti: student.predict_velocity_all_steps(xi, ti, ctx),
                     all_xp[idx_d], flow_cfg,
                 )
                 ve_p, vki_p, vkint_p, bi_p = student.predict_values(ctx, detach_context=True)
+                kl_ov, det_ov = None, None
+                if use_pathwise:
+                    kl_ov, det_ov, _ = pathwise_intra_kl_and_det_mse(
+                        lambda x_s, t_s: student.predict_velocity(x_s, t_s, ctx),
+                        lambda x_t, t_t: teacher.predict_velocity(x_t, t_t, b_obs_d),
+                        all_xp[idx_d, 0],
+                        flow_cfg,
+                        detach_teacher_input=False,
+                    )
                 out_l = compute_fcmopd_loss(
                     v_student_all=vs_all, v_teacher_all=all_vt[idx_d],
                     logp_new_steps=lp_new, logp_old_steps=all_lp[idx_d],
@@ -357,6 +386,7 @@ def run_method(method_name: str, seed: int, init_sd: dict, teacher: AnalyticNarr
                     v_kl_inter_pred=vkint_p, ret_kl_inter=batch_adv.ret_kl_inter[idx].to(device),
                     b_intra_pred=bi_p, fut_intra_kl=batch_adv.fut_intra_kl[idx].to(device),
                     flow_cfg=flow_cfg, loss_cfg=loss_cfg, ppo_active=ppo_active, x_path=all_xp[idx_d],
+                    loss_kl_override=kl_ov, loss_det_override=det_ov,
                 )
                 opt.zero_grad()
                 out_l["total_loss"].backward()
@@ -377,12 +407,13 @@ def main():
     parser.add_argument("--seeds", type=int, nargs="+", default=[42, 43, 44, 45, 46])
     parser.add_argument("--rounds", type=int, default=25)
     parser.add_argument("--out", type=str, default="results/ood_deadend_stress.json")
+    parser.add_argument("--append-methods", type=str, nargs="*", default=[], help="Append only specified methods into existing --out JSON")
     args = parser.parse_args()
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
     teacher = AnalyticNarrowTeacher().to(device)
     ode_cfg = FlowScheduleConfig(num_steps=10, noise_method="flow_ode", noise_scale=0.0)
-    methods = [
+    default_methods = [
         "G1_velocity_mopd",
         "G2_mopd_env_ppo",
         "G4_reopd",
@@ -390,17 +421,32 @@ def main():
         "A1_inter_only",
         "A1_no_timeout_boot",
         "G3_fc_mopd_fixed",
+        "G3_fc_mopd_v2",
     ]
-    all_res: Dict[str, List[dict]] = {m: [] for m in methods}
-    init_srs = []
+    out_p = Path(args.out)
+    if args.append_methods and out_p.exists():
+        existing = json.loads(out_p.read_text(encoding="utf-8"))
+        all_res: Dict[str, List[dict]] = existing["runs"]
+        run_methods = list(args.append_methods)
+        for m in run_methods:
+            all_res[m] = []
+        init_srs = None
+        init_mean_saved = existing["summary"]["init_mean"]
+        init_std_saved = existing["summary"]["init_std"]
+    else:
+        run_methods = default_methods
+        all_res = {m: [] for m in run_methods}
+        init_srs = []
+        init_mean_saved, init_std_saved = 0.0, 0.0
 
     for seed in args.seeds:
         sft = make_biased_sft_student(teacher, device, seed)
         init_ev = eval_corridor(sft, ode_cfg, n_eps=200, device=device, seed_base=20000 + seed * 1000)
-        init_srs.append(init_ev["sr"] * 100.0)
+        if init_srs is not None:
+            init_srs.append(init_ev["sr"] * 100.0)
         init_sd = {k: v.clone() for k, v in sft.state_dict().items()}
         print(f"\n--- Seed {seed} | Biased SFT Init: ODE SR={init_ev['sr']*100:.1f}%, OOD rate={init_ev['ood_rate']*100:.1f}% ---", flush=True)
-        for m in methods:
+        for m in run_methods:
             res = run_method(m, seed, init_sd, teacher, device, rounds=args.rounds)
             all_res[m].append(res)
             print(
@@ -409,8 +455,9 @@ def main():
                 flush=True,
             )
 
+    methods = list(all_res.keys())
     print("\n================ OOD DEAD-END STRESS TEST SUMMARY (5 SEEDS x 200 EPS) ================")
-    im, is_ = mean_std(init_srs)
+    im, is_ = mean_std(init_srs) if init_srs is not None else (init_mean_saved, init_std_saved)
     print(f"  Biased SFT Init     : ODE SR = {im:5.2f} +/- {is_:4.2f}%")
     summary = {"init_mean": im, "init_std": is_, "methods": {}, "tests": {}}
     for m in methods:
@@ -423,15 +470,15 @@ def main():
         summary["methods"][m] = {"ode_mean": om, "ode_std": os_, "sde_mean": sm, "sde_std": ss_, "ood_mean": dm, "ood_std": ds_}
         print(f"  {m:20s}: ODE={om:5.2f} +/- {os_:4.2f}% | SDE={sm:5.2f} +/- {ss_:4.2f}% | OOD={dm:5.2f} +/- {ds_:4.2f}%")
 
-    g3_vals = [r["ode"]["sr"] * 100.0 for r in all_res["G3_fc_mopd_fixed"]]
-    for comp in ["G1_velocity_mopd", "G2_mopd_env_ppo", "G4_reopd", "A1_intra_only", "A1_inter_only"]:
+    anchor = "G3_fc_mopd_v2" if "G3_fc_mopd_v2" in all_res else "G3_fc_mopd_fixed"
+    anc_vals = [r["ode"]["sr"] * 100.0 for r in all_res[anchor]]
+    for comp in [m for m in methods if m != anchor]:
         c_vals = [r["ode"]["sr"] * 100.0 for r in all_res[comp]]
-        boot = paired_bootstrap_test(g3_vals, c_vals)
-        wilc = wilcoxon_signed_rank_test(g3_vals, c_vals)
-        summary["tests"][f"G3_vs_{comp}"] = {"bootstrap": boot, "wilcoxon": wilc}
-        print(f"  G3 vs {comp:18s}: delta={boot['diff_mean']:+6.2f}% | boot_p={boot['p_two_sided']:.4f} | wilcox_p={wilc['p_two_sided']:.4f}")
+        boot = paired_bootstrap_test(anc_vals, c_vals)
+        wilc = wilcoxon_signed_rank_test(anc_vals, c_vals)
+        summary["tests"][f"{anchor}_vs_{comp}"] = {"bootstrap": boot, "wilcoxon": wilc}
+        print(f"  {anchor} vs {comp:18s}: delta={boot['diff_mean']:+6.2f}% | boot_p={boot['p_two_sided']:.4f} | wilcox_p={wilc['p_two_sided']:.4f}")
 
-    out_p = Path(args.out)
     out_p.parent.mkdir(parents=True, exist_ok=True)
     out_p.write_text(json.dumps({"summary": summary, "runs": all_res}, indent=2), encoding="utf-8")
     print(f"Saved OOD dead-end stress test to {out_p}")

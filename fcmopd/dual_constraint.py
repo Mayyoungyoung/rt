@@ -50,6 +50,8 @@ class DualConstraintConfig:
     # Bidirectional delta adjustment rates
     relax_rate: float = 1.25         # Multiplier when matching teacher
     tighten_rate: float = 0.70       # Multiplier when regressing
+    lagging_decay: float = 0.95      # Optional gentle decay while lagging (1.0 = hold feasible target!)
+    hold_beta_floor_when_lagging: bool = False  # Prevent beta_k collapsing below beta_init before matching teacher!
     match_margin: float = 0.05       # Posterior LCB >= SR_T - match_margin -> relax
     regress_drop: float = 0.08       # Posterior UCB < peak_mean - regress_drop -> tighten
     # Discounted Beta-Binomial posterior (exponential forgetting keeps recent rounds fresh)
@@ -209,7 +211,7 @@ class ClusterDualController:
                 #   3. While student still lags behind teacher k (tr.mean < sr_t - margin),
                 #      keep delta_k tight (contract slowly toward delta_min) so teacher
                 #      distillation remains strong until student catches up.
-                teacher_can_help = sr_t >= (tr.mean - 0.03)
+                teacher_can_help = (sr_t >= tr.mean + 0.08) or (sr_t >= max(tr.mean + 0.04, tr.peak_mean - 0.05))
                 regressed = (
                     cfg.mode == "dual_bidirectional"
                     and teacher_can_help
@@ -220,29 +222,39 @@ class ClusterDualController:
                 matched = (tr.mean >= sr_t - 0.02) and (lcb >= sr_t - cfg.match_margin - 0.06)
                 lagging = tr.mean < (sr_t - cfg.match_margin)
 
+                kl_k = float(mean_kl_by_cluster.get(k, self.delta[k]))
                 if regressed:
-                    self.delta[k] = max(cfg.delta_min, self.delta[k] * cfg.tighten_rate)
+                    # Immediately pull KL budget strictly below current KL so dual ascent
+                    # actively drives beta_k BACK UP to rescue the forgotten domain!
+                    self.delta[k] = max(cfg.delta_min, min(self.delta[k] * cfg.tighten_rate, 0.60 * max(kl_k, cfg.delta_min)))
                     events[k] = "tighten_regress"
                 elif matched:
                     self.delta[k] = min(cfg.delta_max, self.delta[k] * cfg.relax_rate)
                     events[k] = "relax_matched"
                 elif lagging:
-                    # Keep budget gently anchored tight while still catching up to strong teacher
-                    self.delta[k] = max(cfg.delta_min, self.delta[k] * 0.95)
+                    # Keep budget anchored while still catching up to strong teacher
+                    self.delta[k] = max(cfg.delta_min, self.delta[k] * cfg.lagging_decay)
                     events[k] = "hold_lagging"
                 else:
                     events[k] = "hold"
 
                 # Dual ascent / descent on log(beta_k)
-                kl_k = float(mean_kl_by_cluster.get(k, self.delta[k]))
                 # Normalized violation keeps step size invariant across KL magnitudes
                 rel_viol = (kl_k - self.delta[k]) / max(self.delta[k], 1e-4)
                 rel_viol = max(-2.0, min(2.0, rel_viol))
 
                 log_beta = math.log(max(self.beta[k], 1e-8)) + cfg.alpha_beta * rel_viol
-                # If genuinely regressing below a stronger teacher, enforce immediate upward recovery
-                if regressed and rel_viol <= 0.0:
-                    log_beta += 0.6 * cfg.alpha_beta
+                # If genuinely regressing below a stronger teacher, enforce crisp upward recovery
+                if regressed:
+                    log_beta = max(log_beta, math.log(max(self.beta[k], 1e-8)) + 1.5 * cfg.alpha_beta)
+                    if cfg.hold_beta_floor_when_lagging:
+                        log_beta = max(log_beta, math.log(max(0.75 * cfg.beta_init, cfg.beta_min)))
+                # If lagging behind a strong teacher (not yet matched), prevent premature beta collapse
+                # to beta_min (which degrades into ReOPD/Pure-RL forgetting!) while capping runaway beta
+                # so teacher distillation and environment PPO work synergistically!
+                if cfg.hold_beta_floor_when_lagging and lagging and not regressed:
+                    log_beta = max(math.log(max(0.75 * cfg.beta_init, cfg.beta_min)),
+                                   min(log_beta, math.log(min(1.40 * cfg.beta_init, cfg.beta_max))))
                 # If clearly surpassing a weak teacher, allow smooth downward release
                 if matched and tr.mean > sr_t + 0.02 and rel_viol >= 0.0:
                     log_beta -= 0.4 * cfg.alpha_beta
@@ -289,3 +301,17 @@ class ClusterDualController:
         rem_mass = max(0.0, 1.0 - n_k * w_min)
         for k in self.cluster_ids:
             self.weights[k] = w_min + rem_mass * (gaps[k] / gap_sum)
+
+    def teacher_dominance_gates(self, margin: float = 0.04, temp: float = 0.12) -> Dict[int, float]:
+        """Smooth gate g_k in [0, 1] measuring whether specialist teacher k dominates student.
+
+        g_k = 1.0 when student lags well behind teacher k (full lookahead protection),
+        g_k -> 0.0 once student matches/surpasses a weak teacher (pure RL surpassing freedom).
+        """
+        gates: Dict[int, float] = {}
+        t_safe = max(float(temp), 1e-4)
+        for k in self.cluster_ids:
+            gap = self.teacher_sr[k] - self.trackers[k].mean
+            g = (gap + float(margin)) / t_safe
+            gates[k] = max(0.0, min(1.0, g))
+        return gates
