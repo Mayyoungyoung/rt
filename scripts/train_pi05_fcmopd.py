@@ -37,7 +37,7 @@ if str(ROOT) not in sys.path:
 
 from fcmopd.credit_assignment import EpisodeTrajectory, compute_two_level_advantages
 from fcmopd.dual_constraint import ClusterDualController, DualConstraintConfig
-from fcmopd.flow_sde import FlowScheduleConfig, analytic_step_kl
+from fcmopd.flow_sde import FlowScheduleConfig, analytic_step_kl, slice_active_action
 from fcmopd.losses import FCMOPDLossConfig, compute_fcmopd_loss
 from fcmopd.models.pi05_wrapper import DomainNormStats, Pi05FlowVLA
 
@@ -213,38 +213,54 @@ def evaluate_pi05_domain(
             task_sr[env_name] = succ / float(episodes_per_task)
     elif domain == "libero_10":
         for tidx in range(10):
-            env, prompt, init_states = make_libero_env(tidx, "libero_10")
             succ = 0
             gen = torch.Generator(device=device).manual_seed(seed_base + tidx)
-            for ep in range(episodes_per_task):
-                env.seed(seed_base + tidx * 100 + ep)
-                env.reset()
-                raw_obs = env.set_init_state(init_states[ep % len(init_states)])
-                for _ in range(10):
-                    raw_obs, _, _, _ = env.step([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0])
-                elapsed, chunks, ok = 0, 0, False
-                while elapsed < max_steps_libero:
-                    b_img, w_img, st = _libero_obs_to_rgb_state(raw_obs)
-                    obs_b = vla.build_observation([b_img], [prompt], [st], stats, device=device, wrist_images_hwc=[w_img])
+            for ep_start in range(0, episodes_per_task, batch_size_mw):
+                ep_ids = list(range(ep_start, min(ep_start + batch_size_mw, episodes_per_task)))
+                W = len(ep_ids)
+                envs_w, raw_obs_w = [], []
+                prompt = ""
+                for k_i, ep in enumerate(ep_ids):
+                    env_i, prompt, init_states = make_libero_env(tidx, "libero_10")
+                    env_i.seed(seed_base + tidx * 100 + ep)
+                    env_i.reset()
+                    ro = env_i.set_init_state(init_states[ep % len(init_states)])
+                    for _ in range(10):
+                        ro, _, _, _ = env_i.step([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0])
+                    envs_w.append(env_i)
+                    raw_obs_w.append(ro)
+                elapsed_w = [0] * W
+                chunks_w = [0] * W
+                ok_w = [False] * W
+                done_w = [False] * W
+                while not all(done_w):
+                    active = [k_i for k_i in range(W) if not done_w[k_i]]
+                    b_imgs, w_imgs, sts = [], [], []
+                    for k_i in active:
+                        bi, wi, st = _libero_obs_to_rgb_state(raw_obs_w[k_i])
+                        b_imgs.append(bi); w_imgs.append(wi); sts.append(st)
+                    obs_b = vla.build_observation(b_imgs, [prompt] * len(active), sts, stats, device=device, wrist_images_hwc=w_imgs)
                     x0, _, _, _ = vla.sample_actions(obs_b, flow_cfg, generator=gen)
-                    chunks += 1
-                    acts = stats.unnormalize_actions(x0[0].float().cpu().numpy())
-                    for h in range(stats.action_chunk):
-                        act = acts[h].copy()
-                        # LIBERO gripper convention in OpenPI: invert sign if needed (matches RLinf)
-                        act[6] = np.clip(act[6], -1.0, 1.0)
-                        raw_obs, _, done, _ = env.step(act.tolist())
-                        elapsed += 1
-                        if env.check_success():
-                            ok = True
-                            break
-                        if done or elapsed >= max_steps_libero:
-                            break
-                    if ok:
-                        break
-                succ += int(ok)
-                ep_lens.append(chunks)
-            env.close()
+                    x0_np = x0.float().cpu().numpy()
+                    for lk, k_i in enumerate(active):
+                        chunks_w[k_i] += 1
+                        acts = stats.unnormalize_actions(x0_np[lk])
+                        for h in range(stats.action_chunk):
+                            act = acts[h].copy()
+                            act[6] = np.clip(act[6], -1.0, 1.0)
+                            raw_obs_w[k_i], _, done_env, _ = envs_w[k_i].step(act.tolist())
+                            elapsed_w[k_i] += 1
+                            if envs_w[k_i].check_success():
+                                ok_w[k_i] = True
+                                done_w[k_i] = True
+                                break
+                            if done_env or elapsed_w[k_i] >= max_steps_libero:
+                                done_w[k_i] = True
+                                break
+                for k_i in range(W):
+                    envs_w[k_i].close()
+                    succ += int(ok_w[k_i])
+                    ep_lens.append(chunks_w[k_i])
             task_sr[f"libero10_task{tidx}"] = succ / float(episodes_per_task)
     else:
         raise ValueError(f"Unknown domain {domain!r}")
@@ -259,7 +275,8 @@ def evaluate_pi05_domain(
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--exp", type=str, required=True, choices=["G1_velocity_mopd", "G2_mopd_env_ppo", "G3_fc_mopd_fixed", "G4_reopd", "fc_mopd_full", "fc_mopd_v2"])
+    parser.add_argument("--exp", type=str, required=True, choices=["G1_velocity_mopd", "G2_mopd_env_ppo", "G3_fc_mopd_fixed", "G4_reopd", "fc_mopd_full", "fc_mopd_v2", "fc_mopd_coupled", "fc_mopd_clean"])
+    parser.add_argument("--lambda-coupled", type=float, default=2.0, help="Weight on N-step Coupled-ODE Action Consistency")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--rollout-batch", type=int, default=4, help="Parallel MetaWorld rollout wave size for batched 3.6B inference")
     parser.add_argument("--domains", type=str, nargs="+", default=["metaworld"])
@@ -402,20 +419,20 @@ def main():
             for p, m in zip(actor_params, actor_masters):
                 p.data.copy_(m.data.to(dtype=p.dtype))
 
-    dual_mode = "dual_bidirectional" if args.exp in ("fc_mopd_full", "fc_mopd_v2") else ("global_anneal" if args.exp == "G4_reopd" else "fixed")
+    dual_mode = "dual_bidirectional" if args.exp in ("fc_mopd_full", "fc_mopd_v2", "fc_mopd_coupled", "fc_mopd_clean") else ("global_anneal" if args.exp == "G4_reopd" else "fixed")
     dual_ctrl = ClusterDualController(
         cluster_ids=sorted(cluster_domains.keys()),
         teacher_sr=teacher_sr_prior,
         cfg=DualConstraintConfig(
             mode=dual_mode,
             beta_init=args.base_beta,
-            beta_min=0.05 if args.exp == "fc_mopd_v2" else 0.10,
-            beta_max=1.35 if args.exp == "fc_mopd_v2" else 1.25,
+            beta_min=0.10,
+            beta_max=1.25,
             alpha_beta=0.15,
             delta_init=0.4,
-            delta_min=0.05,
+            delta_min=0.10,
             delta_max=4.0,
-            hold_beta_floor_when_lagging=(args.exp == "fc_mopd_v2"),
+            gap_scale=0.15,
             w_min=0.22,
             total_rounds=args.rounds,
         ),
@@ -428,9 +445,12 @@ def main():
         "G4_reopd": ("reopd", False, False),
         "fc_mopd_full": ("fc_mopd", True, True),
         "fc_mopd_v2": ("fc_mopd", False, True),
+        "fc_mopd_coupled": ("fc_mopd", False, True),
+        "fc_mopd_clean": ("mopd_env_ppo", False, False),
     }
     active_method, use_intra, use_inter = method_map[args.exp]
-    is_v2 = args.exp == "fc_mopd_v2"
+    is_v2 = args.exp in ("fc_mopd_v2", "fc_mopd_coupled")
+    use_coupled_ode = args.exp == "fc_mopd_coupled"
 
     flow_cfgs = {
         dom: FlowScheduleConfig(
@@ -473,7 +493,7 @@ def main():
 
     for r in range(args.rounds):
         t_r0 = time.time()
-        ep_alloc = dual_ctrl.allocate_episodes(args.eps_per_round) if args.exp in ("fc_mopd_full", "fc_mopd_v2") else {
+        ep_alloc = dual_ctrl.allocate_episodes(args.eps_per_round) if args.exp in ("fc_mopd_full", "fc_mopd_v2", "fc_mopd_clean") else {
             cid: max(1, args.eps_per_round // len(cluster_domains)) for cid in sorted(cluster_domains.keys())
         }
 
@@ -586,79 +606,109 @@ def main():
                             )
                         )
             else:
-                for ep_i in range(n_eps):
-                    ep_r, ep_term, ep_trunc = [], [], []
-                    ep_ve, ep_vki, ep_vkint, ep_bi = [], [], [], []
-                    ep_steps_local = []
-                    ok = False
-                    tidx = ep_i % 10
-                    env, prompt, init_states = make_libero_env(tidx, "libero_10")
-                    env.seed(int(rng.integers(0, 50000)))
-                    env.reset()
-                    raw_obs = env.set_init_state(init_states[int(rng.integers(0, len(init_states)))])
-                    for _ in range(10):
-                        raw_obs, _, _, _ = env.step([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0])
-                    elapsed = 0
-                    v_env_last, v_kl_last = 0.0, 0.0
+                for ep_start in range(0, n_eps, args.rollout_batch):
+                    ep_ids = list(range(ep_start, min(ep_start + args.rollout_batch, n_eps)))
+                    W = len(ep_ids)
+                    envs_w, prompts_w, tids_w, raw_obs_w = [], [], [], []
+                    for ep_i in ep_ids:
+                        tidx = ep_i % 10
+                        env_i, prompt_i, init_states = make_libero_env(tidx, "libero_10")
+                        env_i.seed(int(rng.integers(0, 50000)))
+                        env_i.reset()
+                        ro = env_i.set_init_state(init_states[int(rng.integers(0, len(init_states)))])
+                        for _ in range(10):
+                            ro, _, _, _ = env_i.step([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0])
+                        envs_w.append(env_i); prompts_w.append(prompt_i); tids_w.append(tidx); raw_obs_w.append(ro)
+                    elapsed_w = [0] * W
+                    ok_w = [False] * W
+                    done_w = [False] * W
+                    ep_r_w = [[] for _ in range(W)]
+                    ep_term_w = [[] for _ in range(W)]
+                    ep_trunc_w = [[] for _ in range(W)]
+                    ep_ve_w = [[] for _ in range(W)]
+                    ep_vki_w = [[] for _ in range(W)]
+                    ep_vkint_w = [[] for _ in range(W)]
+                    ep_bi_w = [[] for _ in range(W)]
+                    ep_steps_w = [[] for _ in range(W)]
+                    ve_last_w = [0.0] * W
+                    vki_last_w = [0.0] * W
+
                     with torch.no_grad():
-                        while elapsed < 400:
-                            b_img, w_img, st = _libero_obs_to_rgb_state(raw_obs)
-                            obs_b = student.build_observation([b_img], [prompt], [st], stats, device=device, wrist_images_hwc=[w_img])
+                        while not all(done_w):
+                            active = [k_i for k_i in range(W) if not done_w[k_i]]
+                            b_imgs, w_imgs, sts = [], [], []
+                            for k_i in active:
+                                bi, wi, st = _libero_obs_to_rgb_state(raw_obs_w[k_i])
+                                b_imgs.append(bi); w_imgs.append(wi); sts.append(st)
+                            prompts_a = [prompts_w[k_i] for k_i in active]
+                            obs_b = student.build_observation(b_imgs, prompts_a, sts, stats, device=device, wrist_images_hwc=w_imgs)
                             x0, x_path, lp_s, pooled = student.sample_actions(obs_b, fcfg)
                             v_e, v_ki, v_kint, b_int = student.critic(pooled)
+                            x0_np = x0.float().cpu().numpy()
+                            xp_cpu, lp_cpu = x_path.cpu(), lp_s.cpu()
+                            ve_cpu, vki_cpu, vkint_cpu, bi_cpu = v_e.cpu().tolist(), v_ki.cpu().tolist(), v_kint.cpu().tolist(), b_int.cpu()
 
-                            acts = stats.unnormalize_actions(x0[0].float().cpu().numpy())
-                            done_env = False
-                            for h in range(stats.action_chunk):
-                                act = acts[h].copy()
-                                act[6] = np.clip(act[6], -1.0, 1.0)
-                                raw_obs, _, done_env, _ = env.step(act.tolist())
-                                elapsed += 1
-                                if env.check_success():
-                                    ok = True
-                                    break
-                                if done_env or elapsed >= 400:
-                                    break
-
-                            terminated = ok
-                            truncated = (not ok) and (done_env or elapsed >= 400)
-                            ep_r.append(1.0 if ok else 0.0)
-                            ep_term.append(terminated)
-                            ep_trunc.append(truncated)
-                            ep_ve.append(float(v_e[0].item()))
-                            ep_vki.append(float(v_ki[0].item()))
-                            ep_vkint.append(float(v_kint[0].item()))
-                            ep_bi.append(b_int[0].cpu())
-                            ep_steps_local.append({
-                                "domain": dom, "cluster_id": cid, "base_img": b_img, "wrist_img": w_img,
-                                "prompt": prompt, "state": st, "x_path": x_path[0].cpu(), "logp_old": lp_s[0].cpu(),
-                            })
-                            if terminated or truncated:
-                                b_n, w_n, st_n = _libero_obs_to_rgb_state(raw_obs)
-                                obs_n = student.build_observation([b_n], [prompt], [st_n], stats, device=device, wrist_images_hwc=[w_n])
+                            finished_now = []
+                            for lk, k_i in enumerate(active):
+                                acts = stats.unnormalize_actions(x0_np[lk])
+                                done_env = False
+                                for h in range(stats.action_chunk):
+                                    act = acts[h].copy()
+                                    act[6] = np.clip(act[6], -1.0, 1.0)
+                                    raw_obs_w[k_i], _, done_env, _ = envs_w[k_i].step(act.tolist())
+                                    elapsed_w[k_i] += 1
+                                    if envs_w[k_i].check_success():
+                                        ok_w[k_i] = True
+                                        break
+                                    if done_env or elapsed_w[k_i] >= 400:
+                                        break
+                                terminated = ok_w[k_i]
+                                truncated = (not ok_w[k_i]) and (done_env or elapsed_w[k_i] >= 400)
+                                ep_r_w[k_i].append(1.0 if ok_w[k_i] else 0.0)
+                                ep_term_w[k_i].append(terminated)
+                                ep_trunc_w[k_i].append(truncated)
+                                ep_ve_w[k_i].append(ve_cpu[lk])
+                                ep_vki_w[k_i].append(vki_cpu[lk])
+                                ep_vkint_w[k_i].append(vkint_cpu[lk])
+                                ep_bi_w[k_i].append(bi_cpu[lk])
+                                ep_steps_w[k_i].append({
+                                    "domain": dom, "cluster_id": cid, "base_img": b_imgs[lk], "wrist_img": w_imgs[lk],
+                                    "prompt": prompts_a[lk], "state": sts[lk], "x_path": xp_cpu[lk], "logp_old": lp_cpu[lk],
+                                })
+                                if terminated or truncated:
+                                    done_w[k_i] = True
+                                    finished_now.append(k_i)
+                            if finished_now:
+                                b_n, w_n, s_n = [], [], []
+                                for k_i in finished_now:
+                                    bi, wi, st = _libero_obs_to_rgb_state(raw_obs_w[k_i])
+                                    b_n.append(bi); w_n.append(wi); s_n.append(st)
+                                obs_n = student.build_observation(b_n, [prompts_w[k_i] for k_i in finished_now], s_n, stats, device=device, wrist_images_hwc=w_n)
                                 _, _, _, pool_n = student.encode_prefix(obs_n)
                                 ve_n, vki_n, _, _ = student.critic(pool_n)
-                                v_env_last = float(ve_n[0].item())
-                                v_kl_last = float(vki_n[0].item())
-                                break
-                    env.close()
-                    t_name = f"libero10_task{tidx}"
-                    succ_by_cluster[cid].append(1.0 if ok else 0.0)
-                    step_records.extend(ep_steps_local)
-                    trajs.append(
-                        EpisodeTrajectory(
-                            cluster_id=cid, domain=dom, task_name=t_name, success=1.0 if ok else 0.0,
-                            r_env=torch.tensor(ep_r, dtype=torch.float32),
-                            terminated=torch.tensor(ep_term, dtype=torch.bool),
-                            truncated=torch.tensor(ep_trunc, dtype=torch.bool),
-                            kl_steps=torch.zeros((len(ep_r), 9), dtype=torch.float32),
-                            v_env=torch.tensor(ep_ve, dtype=torch.float32),
-                            v_kl_incl=torch.tensor(ep_vki, dtype=torch.float32),
-                            v_kl_inter=torch.tensor(ep_vkint, dtype=torch.float32),
-                            v_env_next_last=v_env_last, v_kl_incl_next_last=v_kl_last,
-                            b_intra_pred=torch.stack(ep_bi, dim=0),
+                                for lk, k_i in enumerate(finished_now):
+                                    ve_last_w[k_i] = float(ve_n[lk].item())
+                                    vki_last_w[k_i] = float(vki_n[lk].item())
+
+                    for k_i in range(W):
+                        envs_w[k_i].close()
+                        succ_by_cluster[cid].append(1.0 if ok_w[k_i] else 0.0)
+                        step_records.extend(ep_steps_w[k_i])
+                        trajs.append(
+                            EpisodeTrajectory(
+                                cluster_id=cid, domain=dom, task_name=f"libero10_task{tids_w[k_i]}",
+                                success=1.0 if ok_w[k_i] else 0.0,
+                                r_env=torch.tensor(ep_r_w[k_i], dtype=torch.float32),
+                                terminated=torch.tensor(ep_term_w[k_i], dtype=torch.bool),
+                                truncated=torch.tensor(ep_trunc_w[k_i], dtype=torch.bool),
+                                kl_steps=torch.zeros((len(ep_r_w[k_i]), 9), dtype=torch.float32),
+                                v_env=torch.tensor(ep_ve_w[k_i], dtype=torch.float32),
+                                v_kl_incl=torch.tensor(ep_vki_w[k_i], dtype=torch.float32),
+                                v_kl_inter=torch.tensor(ep_vkint_w[k_i], dtype=torch.float32),
+                                v_env_next_last=ve_last_w[k_i], v_kl_incl_next_last=vki_last_w[k_i],
+                                b_intra_pred=torch.stack(ep_bi_w[k_i], dim=0),
+                            )
                         )
-                    )
         t_roll = time.time() - t_r0
 
         # 2. Honest Offline Specialist Teacher Scoring (offload student to CPU, score domain-by-domain on GPU!)
@@ -689,6 +739,7 @@ def main():
 
         v_T_cache = torch.zeros((N_chunks, 10, max_horizon, 32), dtype=torch.bfloat16)
         kl_cache = torch.zeros((N_chunks, 9), dtype=torch.float32)
+        a_T_ode_cache = torch.zeros((N_chunks, max_horizon, 32), dtype=torch.bfloat16) if use_coupled_ode else None
 
         with torch.no_grad():
             for dom, t_vla in teachers_cpu.items():
@@ -707,7 +758,11 @@ def main():
                         wrist_images_hwc=[step_records[i]["wrist_img"] for i in sub] if dom == "libero_10" else None,
                     )
                     xp = torch.stack([step_records[i]["x_path"] for i in sub], dim=0).to(device)
-                    vt_all, _, _ = t_vla.evaluate_path(obs_b, xp, flow_cfgs[dom])
+                    if use_coupled_ode:
+                        vt_all, _, _, a_t_ode = t_vla.evaluate_path(obs_b, xp, flow_cfgs[dom], return_ode_action=True)
+                        a_T_ode_cache[sub] = a_t_ode.to(torch.bfloat16).cpu()
+                    else:
+                        vt_all, _, _ = t_vla.evaluate_path(obs_b, xp, flow_cfgs[dom])
                     vs_sub = v_S_cache[sub].to(device=device, dtype=torch.float32)
                     kl_sub = analytic_step_kl(vs_sub[:, :9], vt_all[:, :9], flow_cfgs[dom])
                     v_T_cache[sub] = vt_all.to(torch.bfloat16).cpu()
@@ -730,13 +785,12 @@ def main():
         for cid in sorted(cluster_domains.keys()):
             mask = cids_arr == cid
             mean_kl_c[cid] = float(kl_cache[mask].sum(dim=-1).mean().item()) if mask.any() else 0.0
-        if not calibrated and dual_mode == "dual_bidirectional":
-            dual_ctrl.calibrate_initial_delta(mean_kl_c, factor=0.12 if is_v2 else 0.45)
+        if not calibrated and r >= args.critic_warmup and dual_mode == "dual_bidirectional":
+            dual_ctrl.calibrate_initial_delta(mean_kl_c, factor=0.45)
             calibrated = True
         t_teach = time.time() - t_tc0
 
-        # 3. Two-Level Future KL Credit Assignment (with James-Stein SNR variance damping + v2 Dominance Gate)
-        dom_gates = dual_ctrl.teacher_dominance_gates(margin=0.04, temp=0.15) if is_v2 else None
+        # 3. Clean Two-Level / Timeout-Bootstrapped Credit Assignment (zero ad-hoc gates!)
         batch_adv = compute_two_level_advantages(
             trajs,
             beta_by_cluster=dual_ctrl.beta,
@@ -751,7 +805,6 @@ def main():
             normalize_env_adv=False,
             fut_kl_target_std=0.06 if is_v2 else 0.25,
             clip_fut_kl_adv=5.0,
-            dominance_gate_by_cluster=dom_gates,
         )
 
         # 4. PPO + Analytic KL + Det MSE Update (Action Expert + 4-head Critic)
@@ -763,11 +816,10 @@ def main():
         loss_cfg = FCMOPDLossConfig(
             method=active_method,
             ppo_clip_eps=0.2,
-            lambda_det=0.5,
+            lambda_det=0.0 if use_coupled_ode else 0.5,
             value_loss_coef=0.5,
             reopd_alpha=reopd_alpha,
             reopd_directional_gate=True,
-            scale_det_with_beta=False,
         )
 
         # Group indices by domain so each micro-batch has uniform DomainNormStats & FlowScheduleConfig
@@ -797,7 +849,10 @@ def main():
                     lp_old = torch.stack([step_records[i]["logp_old"] for i in sub], dim=0).to(device)
                     vt = v_T_cache[sub_t].to(device=device, dtype=torch.float32)
 
-                    v_s_all, lp_new, pooled = student.evaluate_path(obs_b, xp, flow_cfgs[dom])
+                    if use_coupled_ode:
+                        v_s_all, lp_new, pooled, a_s_ode = student.evaluate_path(obs_b, xp, flow_cfgs[dom], return_ode_action=True)
+                    else:
+                        v_s_all, lp_new, pooled = student.evaluate_path(obs_b, xp, flow_cfgs[dom])
                     v_e_p, v_ki_p, v_kint_p, b_int_p = student.critic(pooled.detach())
 
                     out_l = compute_fcmopd_loss(
@@ -822,7 +877,16 @@ def main():
                         x_path=xp,
                     )
 
-                    (out_l["total_loss"] / float(args.grad_accum)).backward()
+                    loss_total = out_l["total_loss"]
+                    if use_coupled_ode:
+                        a_t = a_T_ode_cache[sub_t].to(device=device, dtype=torch.float32)
+                        a_s_act = slice_active_action(a_s_ode.float(), flow_cfgs[dom])
+                        a_t_act = slice_active_action(a_t, flow_cfgs[dom]).detach()
+                        l_coupled = ((a_s_act - a_t_act) ** 2).mean()
+                        loss_total = loss_total + args.lambda_coupled * l_coupled
+                        out_l["loss_det"] = l_coupled.detach()
+
+                    (loss_total / float(args.grad_accum)).backward()
                     accum_count += 1
                     if accum_count >= args.grad_accum:
                         _step_fp32_master()

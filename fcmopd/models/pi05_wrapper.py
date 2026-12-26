@@ -442,8 +442,15 @@ class Pi05FlowVLA(nn.Module):
         obs,
         x_path: torch.Tensor,
         flow_cfg: FlowScheduleConfig,
-    ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        """Differentiably compute v_all [B, N, H, 32], logp_steps [B, N-1], and pooled prefix."""
+        *,
+        return_ode_action: bool = False,
+    ):
+        """Differentiably compute v_all [B, N, H, 32], logp_steps [B, N-1], and pooled prefix.
+
+        When `return_ode_action=True`, additionally integrates the differentiable N-step ODE chain
+        from x_path[:, 0] reusing the EXACT SAME frozen VLM prefix KV-cache (zero extra VLM cost,
+        zero teacher backprop!) to enable end-to-end N-step Coupled-ODE Action Consistency.
+        """
         _, prefix_mask, kv_cache, pooled = self.encode_prefix(obs)
 
         def _vel_all(x_in: torch.Tensor, t_all: torch.Tensor) -> torch.Tensor:
@@ -455,4 +462,15 @@ class Pi05FlowVLA(nn.Module):
             return torch.stack(vs, dim=1)
 
         v_all, logp_steps = evaluate_sde_trajectory(_vel_all, x_path, flow_cfg)
-        return v_all, logp_steps, pooled
+        if not return_ode_action:
+            return v_all, logp_steps, pooled
+
+        N = flow_cfg.num_steps
+        dt = 1.0 / float(N)
+        x_t = x_path[:, 0].detach().to(torch.float32)
+        B = x_t.shape[0]
+        for i in range(N):
+            t_b = torch.full((B,), 1.0 - float(i) * dt, device=x_t.device, dtype=torch.float32)
+            v_i = self.predict_velocity(obs, x_t, t_b, kv_cache, prefix_mask)
+            x_t = x_t - dt * v_i
+        return v_all, logp_steps, pooled, x_t

@@ -50,10 +50,8 @@ class FCMOPDLossConfig:
     ablate_multiply_wk_into_ppo: bool = False
     # Only for Ablation A2: disable terminal MSE or leave tail steps unsupervised
     unsupervised_tail_steps: int = 0
-    # Unified Lagrangian scaling: scale terminal det MSE proportionally to beta_k / det_beta_ref
-    # so weak-teacher clusters smoothly unlock their final action when beta_k -> beta_min!
-    scale_det_with_beta: bool = False
-    det_beta_ref: float = 0.50
+    # Optional unified Coupled-ODE Action Consistency weight (scaled cleanly by beta_k)
+    lambda_coupled: float = 0.0
 
 
 def compute_fcmopd_loss(
@@ -80,6 +78,7 @@ def compute_fcmopd_loss(
     x_path: Optional[torch.Tensor] = None,
     loss_kl_override: Optional[torch.Tensor] = None,
     loss_det_override: Optional[torch.Tensor] = None,
+    loss_coupled_per_sample: Optional[torch.Tensor] = None,
 ) -> Dict[str, torch.Tensor]:
     """Compute unified actor + distillation + dual-head critic loss."""
     B, N = v_student_all.shape[:2]
@@ -181,17 +180,15 @@ def compute_fcmopd_loss(
             + (alpha * loss_cfg.lambda_det) * loss_det_per_sample
         ).mean()
     else:
-        # G2 (mopd_env_ppo) and G3/v2 (fc_mopd):
-        # Unified Lagrangian: L_PPO(theta; A_{t,i}) + beta_k * L_KL + det_w * L_MSE^det
-        det_w = (
-            (beta_batch / max(float(loss_cfg.det_beta_ref), 1e-4)) * loss_cfg.lambda_det
-            if loss_cfg.scale_det_with_beta
-            else loss_cfg.lambda_det
-        )
+        # G2 (mopd_env_ppo) and G3 / FC-MOPD:
+        # Clean unified Lagrangian: L_PPO(theta; A_{t,i}) + beta_k * (L_KL + lambda_c * L_coupled) + lambda_det * L_MSE^det
+        kl_term = loss_kl_per_sample
+        if loss_coupled_per_sample is not None and loss_cfg.lambda_coupled > 0.0:
+            kl_term = kl_term + float(loss_cfg.lambda_coupled) * loss_coupled_per_sample.float()
         policy_obj = (
             loss_ppo_per_sample
-            + beta_batch * loss_kl_per_sample
-            + det_w * loss_det_per_sample
+            + beta_batch * kl_term
+            + loss_cfg.lambda_det * loss_det_per_sample
         ).mean()
 
     # 5. Multi-head critic losses (Huber/MSE)

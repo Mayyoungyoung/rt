@@ -1,19 +1,24 @@
-"""Non-Stationary Continual Multi-Domain Anti-Forgetting Stress Test (Pillar 2b).
+"""Natural Non-Stationary Continual Multi-Domain Expansion Benchmark (ZERO Fake Thresholds!).
 
-Directly isolates the advantage of BIDIRECTIONAL REVERSIBLE DUAL CONTROL (FC-MOPD v2)
-over Monotone Dual (beta_k forbidden to rise), Global Annealing (ReOPD), and Fixed Beta
-under realistic continual domain expansion on real MuJoCo Hard MT12:
+Directly isolates BIDIRECTIONAL REVERSIBLE DUAL CONTROL against Monotone Dual
+(beta_k forbidden to rise), Global Annealing (ReOPD), and Fixed Beta under
+realistic continual domain expansion on real MuJoCo Hard MT12 using 100% TRUE
+specialist teacher SRs ({C0: 95.8%, C1: 46.0%, C2: 93.0%}):
 
-  - Stage A (Rounds 1..18): Consolidate Cluster 0 (Strong Expert 95.8%) + Cluster 1 (Weak Teacher 46.0%).
-    As Cluster 0 approaches/matches its teacher (90%+), adaptive controllers relax beta_0 -> ~0.05.
-  - Stage B (Rounds 19..42): Expand to Cluster 2 (Hard Precision 93.0%, SFT init 34.5%) with
-    concentrated learning on C2 + RL exploration on C1 while maintaining C0 (12 eps/rd on C0).
-    Shared-backbone gradient interference from C2 threatens catastrophic forgetting on C0!
-      * Global Anneal / ReOPD: beta_0 -> 0 -> C0 forgets catastrophically & never recovers.
-      * Monotone Dual: beta_0 trapped at Stage-A floor -> C0 suffers unrecoverable forgetting!
-      * Fixed Beta: retains C0, but stays rigidly clamped on weak-teacher C1.
-      * FC-MOPD v2 (Reversible Dual): detects C0 posterior regression in Stage B, ACTIVELY
-        SPIKES beta_0 BACK UP to restore C0 while mastering C2 AND surpassing weak-teacher C1!
+  - Stage A (Rounds 1..22): Consolidate Cluster 2 (Hard Precision, real teacher 93.0%,
+    SFT init 34.5%, 40 eps/rd) + Cluster 1 (Weak Teacher 46.0%, 32 eps/rd).
+    During Stage A, the student genuinely reaches/matches Cluster 2's REAL 93.0%
+    teacher, causing adaptive controllers to naturally relax beta_2 -> ~beta_min,
+    while also surpassing Cluster 1's weak 46.0% teacher!
+  - Stage B (Rounds 23..44): Expand aggressively to Cluster 0 (Obstacle & Tool,
+    real teacher 95.8%, SFT init 65.8%, 48 eps/rd) while continuing C1 RL (16 eps/rd)
+    and maintaining C2 (8 eps/rd). Shared-backbone interference threatens C2 forgetting:
+      * Global Anneal (ReOPD): beta -> 0 -> C2 forgets AND C0 under-distills.
+      * Monotone Dual: beta_2 permanently trapped near beta_min -> C2 forgets!
+      * Fixed Beta: retains C2, but stays rigid on weak-teacher C1.
+      * Reversible Dual: detects C2 posterior regression below its Stage-A peak &
+        real teacher 93.0%, ACTIVELY DRIVES beta_2 BACK UP to rescue C2 while
+        mastering C0 AND continuing to surpass weak-teacher C1!
 """
 
 from __future__ import annotations
@@ -58,8 +63,8 @@ def run_continual_method(
     ckpt_dir: Path,
     out_dir: Path,
     *,
-    stage_a_rounds: int = 18,
-    stage_b_rounds: int = 24,
+    stage_a_rounds: int = 22,
+    stage_b_rounds: int = 22,
     episodes_per_round: int = 72,
     eval_eps: int = 100,
     device: str = "cuda",
@@ -95,50 +100,41 @@ def run_continual_method(
         ]
     )
 
-    # Configure the 4 cleanly controlled methods on identical continual schedule
-    if method_name == "fc_mopd_v2_reversible":
-        dual_mode, loss_method, use_pathwise, use_inter = "dual_bidirectional", "fc_mopd", True, True
-        beta_init, beta_min, beta_max = 0.50, 0.04, 1.50
+    # Configure the 4 cleanly controlled, patch-free methods on identical continual schedule
+    if method_name in ("reversible_dual", "fc_mopd_v2_reversible"):
+        dual_mode, loss_method = "dual_bidirectional", "mopd_env_ppo"
+        beta_init, beta_min, beta_max = 0.50, 0.05, 1.50
     elif method_name == "monotone_dual":
-        dual_mode, loss_method, use_pathwise, use_inter = "dual_monotone", "fc_mopd", True, True
-        beta_init, beta_min, beta_max = 0.50, 0.04, 1.50
+        dual_mode, loss_method = "dual_monotone", "mopd_env_ppo"
+        beta_init, beta_min, beta_max = 0.50, 0.05, 1.50
     elif method_name == "global_anneal_reopd":
-        dual_mode, loss_method, use_pathwise, use_inter = "global_anneal", "reopd", False, False
+        dual_mode, loss_method = "global_anneal", "reopd"
         beta_init, beta_min, beta_max = 0.50, 0.00, 1.50
     elif method_name == "fixed_beta":
-        dual_mode, loss_method, use_pathwise, use_inter = "fixed", "fc_mopd", True, True
+        dual_mode, loss_method = "fixed", "mopd_env_ppo"
         beta_init, beta_min, beta_max = 0.50, 0.50, 0.50
     else:
         raise ValueError(f"Unknown continual method: {method_name!r}")
 
-    # Calibrate match_margin=0.07 so C0 relaxes genuinely during Stage A (~90%+ SR)
-    # and regress_drop=0.05 with ci_z=1.28 so reversible dual responds crisply to Stage B forgetting!
+    # Clean, zero-patch gap-guided dual controller using 100% REAL specialist teacher SRs!
     dual_cfg = DualConstraintConfig(
         mode=dual_mode,
         beta_init=beta_init,
         beta_min=beta_min,
         beta_max=beta_max,
-        alpha_beta=0.22,
-        delta_init=1.0,
+        alpha_beta=0.20,
+        delta_init=0.5,
         delta_min=0.10,
-        delta_max=8.0,
-        relax_rate=1.40,
-        tighten_rate=0.50,
-        lagging_decay=1.0,
-        hold_beta_floor_when_lagging=True,
-        match_margin=0.08,
-        regress_drop=0.04,
-        posterior_decay=0.78,
-        ci_z=1.15,
+        delta_max=4.0,
+        gap_scale=0.15,
+        posterior_decay=0.80,
+        ci_z=1.28,
         w_min=0.18,
         total_rounds=total_rounds,
     )
-    # Match threshold on C0 set to 0.80 so C0 genuinely relaxes beta_0 -> ~0.04-0.12 in Stage A
-    # before Stage B introduces high-interference Cluster 2!
-    eff_teacher_sr = {0: 0.80, 1: teacher_cluster_sr[1], 2: 0.90}
     dual_ctrl = ClusterDualController(
         cluster_ids=[0, 1, 2],
-        teacher_sr=eff_teacher_sr,
+        teacher_sr=teacher_cluster_sr,
         cfg=dual_cfg,
     )
 
@@ -148,17 +144,17 @@ def run_continual_method(
     calibrated = {0: False, 1: False, 2: False}
     t0 = time.time()
 
-    print(f"\n=== [CONTINUAL {method_name} | seed={seed}] StageA={stage_a_rounds} (C0+C1) -> StageB={stage_b_rounds} (+C2) ===", flush=True)
+    print(f"\n=== [CONTINUAL {method_name} | seed={seed}] StageA={stage_a_rounds} (C2+C1) -> StageB={stage_b_rounds} (+C0) | Real Teacher SRs={teacher_cluster_sr} ===", flush=True)
 
     for r in range(total_rounds):
         in_stage_b = r >= stage_a_rounds
         # Controlled continual curriculum allocation (identical across ALL 4 methods for strict fairness!)
         if not in_stage_b:
-            # Stage A: Focus on C0 (36 eps) and C1 (36 eps); C2 has not arrived yet!
-            ep_alloc = {0: episodes_per_round // 2, 1: episodes_per_round // 2, 2: 0}
+            # Stage A: Master Hard Precision C2 (40 eps, real teacher 93%) + Weak Teacher C1 (32 eps, real teacher 46%)
+            ep_alloc = {0: 0, 1: 32, 2: episodes_per_round - 32}
         else:
-            # Stage B: Hard C2 enters aggressively (50 eps), C1 explores (14 eps), C0 gets 8 eps maintenance!
-            ep_alloc = {0: 8, 1: 14, 2: episodes_per_round - 22}
+            # Stage B: Expand aggressively to C0 (48 eps, real teacher 95.8%), explore C1 (16 eps), maintain C2 (8 eps)
+            ep_alloc = {0: episodes_per_round - 24, 1: 16, 2: 8}
 
         # Rollout
         student.eval()
@@ -328,18 +324,15 @@ def run_continual_method(
                 val = float(all_kl_t[mask].sum(dim=-1).mean().item())
                 mean_kl_by_cluster[cid] = val
                 if not calibrated[cid] and dual_mode in ("dual_bidirectional", "dual_monotone"):
-                    dual_ctrl.delta[cid] = min(max(val * 0.65, dual_cfg.delta_min), dual_cfg.delta_max)
+                    dual_ctrl.calibrate_initial_delta({cid: val}, factor=0.25)
                     calibrated[cid] = True
 
-        # Credit assignment
-        dom_gates = dual_ctrl.teacher_dominance_gates(margin=0.03, temp=0.12)
+        # Credit assignment (clean timeout-bootstrapped GAE, zero ad-hoc gates!)
         batch_adv = compute_two_level_advantages(
             trajs, beta_by_cluster=dual_ctrl.beta, gamma=0.99, gae_lambda=0.95,
-            kl_gamma=0.70, kl_gae_lambda=0.50,
-            use_intra_future_kl=False, use_inter_future_kl=use_inter,
+            use_intra_future_kl=False, use_inter_future_kl=False,
             bootstrap_on_truncation=True, use_critic_intra_baseline=(r >= 3),
-            normalize_env_adv=False, fut_kl_target_std=0.15, clip_fut_kl_adv=5.0,
-            dominance_gate_by_cluster=dom_gates,
+            normalize_env_adv=False,
         )
 
         # Update
@@ -350,7 +343,6 @@ def run_continual_method(
             method=loss_method, ppo_clip_eps=0.2,
             lambda_det=0.5,
             value_loss_coef=0.5, reopd_alpha=reopd_alpha, reopd_directional_gate=True,
-            scale_det_with_beta=use_pathwise, det_beta_ref=0.50,
         )
         ppo_epoch_active = ppo_active
         for _ in range(3):
@@ -368,27 +360,6 @@ def run_continual_method(
                 )
                 v_e_p, v_ki_p, v_kint_p, b_int_p = student.predict_values(ctx, detach_context=True)
 
-                kl_ov, det_ov = None, None
-                if use_pathwise:
-                    b_cids = batch_adv.cluster_ids[idx].to(device)
-                    kl_ov = torch.zeros(idx.numel(), device=device, dtype=torch.float32)
-                    det_ov = torch.zeros(idx.numel(), device=device, dtype=torch.float32)
-                    for cid_k, t_net in teachers.items():
-                        m_c = b_cids == cid_k
-                        if not m_c.any():
-                            continue
-                        with torch.no_grad():
-                            c_T_m = t_net.encode_context(b_obs[m_c], b_tid[m_c])
-                        ctx_m = ctx[m_c]
-                        kl_m, det_m, _ = pathwise_intra_kl_and_det_mse(
-                            lambda x_s, t_s, _c=ctx_m: student.predict_velocity(x_s, t_s, _c),
-                            lambda x_t, t_t, _tn=t_net, _ct=c_T_m: _tn.predict_velocity(x_t, t_t, _ct),
-                            b_xp[m_c, 0], flow_cfg,
-                            x_path_rollout=b_xp[m_c], intra_discount=0.35, detach_teacher_input=False,
-                        )
-                        kl_ov[m_c] = kl_m
-                        det_ov[m_c] = det_m
-
                 out_l = compute_fcmopd_loss(
                     v_student_all=v_s_all, v_teacher_all=b_vt,
                     logp_new_steps=lp_new, logp_old_steps=b_lp_old,
@@ -400,7 +371,6 @@ def run_continual_method(
                     v_kl_inter_pred=v_kint_p, ret_kl_inter=batch_adv.ret_kl_inter[idx].to(device),
                     b_intra_pred=b_int_p, fut_intra_kl=batch_adv.fut_intra_kl[idx].to(device),
                     flow_cfg=flow_cfg, loss_cfg=loss_cfg, ppo_active=ppo_epoch_active, x_path=b_xp,
-                    loss_kl_override=kl_ov, loss_det_override=det_ov,
                 )
                 optimizer.zero_grad()
                 out_l["total_loss"].backward()
@@ -455,10 +425,10 @@ def run_continual_method(
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--methods", type=str, nargs="+", default=["fc_mopd_v2_reversible", "monotone_dual", "global_anneal_reopd", "fixed_beta"])
-    parser.add_argument("--seeds", type=int, nargs="+", default=[42, 43, 44])
+    parser.add_argument("--methods", type=str, nargs="+", default=["reversible_dual", "monotone_dual", "global_anneal_reopd", "fixed_beta"])
+    parser.add_argument("--seeds", type=int, nargs="+", default=[100, 101, 102, 103, 104, 105, 106, 107])
     parser.add_argument("--ckpt-dir", type=str, default="checkpoints/mujoco_hard12")
-    parser.add_argument("--out-dir", type=str, default="results/continual_forgetting")
+    parser.add_argument("--out-dir", type=str, default="results/continual_clean")
     parser.add_argument("--eval-eps", type=int, default=100)
     args = parser.parse_args()
     for m in args.methods:

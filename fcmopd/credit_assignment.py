@@ -212,7 +212,6 @@ def compute_two_level_advantages(
     normalize_env_adv: bool = False,
     fut_kl_target_std: Optional[float] = None,
     clip_fut_kl_adv: Optional[float] = None,
-    dominance_gate_by_cluster: Optional[Dict[int, float]] = None,
     inter_kl_coef: float = 1.0,
 ) -> TrajectoryBatch:
     """Compute exact two-level future KL advantages across a rollout buffer.
@@ -343,17 +342,6 @@ def compute_two_level_advantages(
         adv_fut_kl = adv_fut_kl + adv_intra_kl
     if use_inter_future_kl:
         adv_fut_kl = adv_fut_kl + float(inter_kl_coef) * adv_inter_kl.unsqueeze(-1)
-
-    # Optional smooth Teacher-Dominance Gating g_k in [0, 1]:
-    # Keeps full future-KL lookahead on clusters where teacher dominates student,
-    # and smoothly relaxes future-KL PPO penalty to 0 where student surpasses weak teacher.
-    if dominance_gate_by_cluster is not None:
-        gate_vec = torch.tensor(
-            [float(dominance_gate_by_cluster.get(int(c.item()), 1.0)) for c in cluster_ids],
-            device=adv_fut_kl.device,
-            dtype=torch.float32,
-        )
-        adv_fut_kl = adv_fut_kl * gate_vec.unsqueeze(-1)
 
     if clip_fut_kl_adv is not None:
         adv_fut_kl = adv_fut_kl.clamp(-float(clip_fut_kl_adv), float(clip_fut_kl_adv))

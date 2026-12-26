@@ -43,22 +43,17 @@ class DualConstraintConfig:
     beta_min: float = 0.01
     beta_max: float = 10.0
     alpha_beta: float = 0.25         # Dual step size on log(beta_k)
-    # KL budget bounds (calibrated in Stage 0 or from initial round KL)
+    # KL budget bounds: continuous gap-guided budget interpolates between delta_min (tight)
+    # and delta_max (free) as a smooth function of posterior teacher-student gap!
     delta_init: float = 0.5
-    delta_min: float = 0.05
-    delta_max: float = 8.0
-    # Bidirectional delta adjustment rates
-    relax_rate: float = 1.25         # Multiplier when matching teacher
-    tighten_rate: float = 0.70       # Multiplier when regressing
-    lagging_decay: float = 0.95      # Optional gentle decay while lagging (1.0 = hold feasible target!)
-    hold_beta_floor_when_lagging: bool = False  # Prevent beta_k collapsing below beta_init before matching teacher!
-    match_margin: float = 0.05       # Posterior LCB >= SR_T - match_margin -> relax
-    regress_drop: float = 0.08       # Posterior UCB < peak_mean - regress_drop -> tighten
+    delta_min: float = 0.10
+    delta_max: float = 4.0
+    gap_scale: float = 0.15          # Normalized gap window (SR_T - LCB) / gap_scale in [0, 1]
     # Discounted Beta-Binomial posterior (exponential forgetting keeps recent rounds fresh)
     posterior_prior_alpha: float = 1.0
     posterior_prior_beta: float = 1.0
-    posterior_decay: float = 0.85    # Effective window ~ 1/(1-0.85) ~ 6.7 rounds
-    ci_z: float = 1.645              # 90% one-sided / ~90% interval normal approx on Beta
+    posterior_decay: float = 0.80    # Effective window ~ 1/(1-0.80) = 5 rounds for crisp response
+    ci_z: float = 1.28               # ~90% one-sided posterior LCB
     # Decoupled sampling weight allocation with hard floor
     w_min: float = 0.15
     sampling_temp: float = 1.0
@@ -127,6 +122,8 @@ class ClusterDualController:
         self.teacher_sr = {int(k): float(teacher_sr[k]) for k in self.cluster_ids}
         self.beta: Dict[int, float] = {k: float(cfg.beta_init) for k in self.cluster_ids}
         self.delta: Dict[int, float] = {k: float(cfg.delta_init) for k in self.cluster_ids}
+        self.delta_tight: Dict[int, float] = {k: float(cfg.delta_min) for k in self.cluster_ids}
+        self.delta_free: Dict[int, float] = {k: float(cfg.delta_max) for k in self.cluster_ids}
         self.trackers: Dict[int, BetaBinomialTracker] = {
             k: BetaBinomialTracker(
                 alpha=cfg.posterior_prior_alpha,
@@ -140,12 +137,16 @@ class ClusterDualController:
         self.weights: Dict[int, float] = {k: 1.0 / n_k for k in self.cluster_ids}
         self.history: List[Dict[str, object]] = []
 
-    def calibrate_initial_delta(self, mean_kl_by_cluster: Dict[int, float], factor: float = 1.0) -> None:
-        """Optional round-0 calibration of delta_k to match empirical initial KL scale."""
+    def calibrate_initial_delta(self, mean_kl_by_cluster: Dict[int, float], factor: float = 0.25) -> None:
+        """Scale-invariant round-0 anchoring of (delta_tight, delta_free) to initial cluster KL."""
         for k in self.cluster_ids:
             if k in mean_kl_by_cluster and mean_kl_by_cluster[k] > 0:
-                val = float(mean_kl_by_cluster[k]) * float(factor)
-                self.delta[k] = min(max(val, self.cfg.delta_min), self.cfg.delta_max)
+                kl0 = float(mean_kl_by_cluster[k])
+                d_tight = min(max(kl0 * float(factor), self.cfg.delta_min), self.cfg.delta_max)
+                d_free = min(max(kl0 * 3.5, d_tight * 4.0), self.cfg.delta_max)
+                self.delta_tight[k] = d_tight
+                self.delta_free[k] = d_free
+                self.delta[k] = d_tight
 
     def allocate_episodes(self, total_budget: int) -> Dict[int, int]:
         """Allocate integer episode counts across clusters using decoupled weights w_k."""
@@ -199,70 +200,31 @@ class ClusterDualController:
                 tr = self.trackers[k]
                 sr_t = self.teacher_sr[k]
                 lcb = tr.lcb(cfg.ci_z)
-                ucb = tr.ucb(cfg.ci_z)
-
-                # Teacher-dominance-aware posterior bidirectional control:
-                #   1. Only tighten toward teacher k if smoothed posterior UCB genuinely
-                #      regresses below peak AND teacher k is actually strong enough to rescue
-                #      the student (sr_t >= tr.mean - 0.03); never drag a student back down
-                #      to a weaker sub-optimal teacher!
-                #   2. Relax budget delta_k (letting beta_k -> beta_min) once posterior
-                #      matches/exceeds teacher k so online RL can leap beyond teacher k.
-                #   3. While student still lags behind teacher k (tr.mean < sr_t - margin),
-                #      keep delta_k tight (contract slowly toward delta_min) so teacher
-                #      distillation remains strong until student catches up.
-                teacher_can_help = (sr_t >= tr.mean + 0.08) or (sr_t >= max(tr.mean + 0.04, tr.peak_mean - 0.05))
-                regressed = (
-                    cfg.mode == "dual_bidirectional"
-                    and teacher_can_help
-                    and tr.peak_mean > 0.15
-                    and tr.total_episodes >= 16
-                    and (ucb < tr.peak_mean - cfg.regress_drop)
-                )
-                matched = (tr.mean >= sr_t - 0.02) and (lcb >= sr_t - cfg.match_margin - 0.06)
-                lagging = tr.mean < (sr_t - cfg.match_margin)
-
                 kl_k = float(mean_kl_by_cluster.get(k, self.delta[k]))
-                if regressed:
-                    # Immediately pull KL budget strictly below current KL so dual ascent
-                    # actively drives beta_k BACK UP to rescue the forgotten domain!
-                    self.delta[k] = max(cfg.delta_min, min(self.delta[k] * cfg.tighten_rate, 0.60 * max(kl_k, cfg.delta_min)))
-                    events[k] = "tighten_regress"
-                elif matched:
-                    self.delta[k] = min(cfg.delta_max, self.delta[k] * cfg.relax_rate)
-                    events[k] = "relax_matched"
-                elif lagging:
-                    # Keep budget anchored while still catching up to strong teacher
-                    self.delta[k] = max(cfg.delta_min, self.delta[k] * cfg.lagging_decay)
-                    events[k] = "hold_lagging"
-                else:
-                    events[k] = "hold"
 
-                # Dual ascent / descent on log(beta_k)
-                # Normalized violation keeps step size invariant across KL magnitudes
+                # Memoryless, continuous, automatically reversible KL budget law:
+                #   g_k = clip((SR_T^k - LCB_k) / gap_scale, 0, 1)
+                #   delta_k = delta_tight^g_k * delta_free^(1 - g_k)
+                # - Lagging OR regressing below teacher -> g_k -> 1 -> tight budget -> beta_k rises!
+                # - Matching OR surpassing teacher      -> g_k -> 0 -> free budget  -> beta_k drops!
+                gap_k = max(0.0, min(1.0, (sr_t - lcb) / max(float(cfg.gap_scale), 1e-4)))
+                d_tight = max(self.delta_tight[k], 1e-4)
+                d_free = max(self.delta_free[k], d_tight)
+                new_delta = (d_tight ** gap_k) * (d_free ** (1.0 - gap_k))
+                if cfg.mode == "dual_monotone":
+                    # Ablation: budget can only expand, beta_k can never recover
+                    new_delta = max(self.delta[k], new_delta)
+                self.delta[k] = new_delta
+                events[k] = "relax_matched" if gap_k < 0.25 else ("tighten_lag" if gap_k > 0.75 else "interp")
+
+                # Single textbook normalized projected dual ascent/descent step on log(beta_k)
                 rel_viol = (kl_k - self.delta[k]) / max(self.delta[k], 1e-4)
                 rel_viol = max(-2.0, min(2.0, rel_viol))
-
                 log_beta = math.log(max(self.beta[k], 1e-8)) + cfg.alpha_beta * rel_viol
-                # If genuinely regressing below a stronger teacher, enforce crisp upward recovery
-                if regressed:
-                    log_beta = max(log_beta, math.log(max(self.beta[k], 1e-8)) + 1.5 * cfg.alpha_beta)
-                    if cfg.hold_beta_floor_when_lagging:
-                        log_beta = max(log_beta, math.log(max(0.75 * cfg.beta_init, cfg.beta_min)))
-                # If lagging behind a strong teacher (not yet matched), prevent premature beta collapse
-                # to beta_min (which degrades into ReOPD/Pure-RL forgetting!) while capping runaway beta
-                # so teacher distillation and environment PPO work synergistically!
-                if cfg.hold_beta_floor_when_lagging and lagging and not regressed:
-                    log_beta = max(math.log(max(0.75 * cfg.beta_init, cfg.beta_min)),
-                                   min(log_beta, math.log(min(1.40 * cfg.beta_init, cfg.beta_max))))
-                # If clearly surpassing a weak teacher, allow smooth downward release
-                if matched and tr.mean > sr_t + 0.02 and rel_viol >= 0.0:
-                    log_beta -= 0.4 * cfg.alpha_beta
                 log_beta = max(math.log(cfg.beta_min), min(math.log(cfg.beta_max), log_beta))
                 new_beta = math.exp(log_beta)
 
                 if cfg.mode == "dual_monotone":
-                    # Ablation: forbid beta_k from ever increasing
                     new_beta = min(self.beta[k], new_beta)
 
                 self.beta[k] = new_beta
@@ -301,17 +263,3 @@ class ClusterDualController:
         rem_mass = max(0.0, 1.0 - n_k * w_min)
         for k in self.cluster_ids:
             self.weights[k] = w_min + rem_mass * (gaps[k] / gap_sum)
-
-    def teacher_dominance_gates(self, margin: float = 0.04, temp: float = 0.12) -> Dict[int, float]:
-        """Smooth gate g_k in [0, 1] measuring whether specialist teacher k dominates student.
-
-        g_k = 1.0 when student lags well behind teacher k (full lookahead protection),
-        g_k -> 0.0 once student matches/surpasses a weak teacher (pure RL surpassing freedom).
-        """
-        gates: Dict[int, float] = {}
-        t_safe = max(float(temp), 1e-4)
-        for k in self.cluster_ids:
-            gap = self.teacher_sr[k] - self.trackers[k].mean
-            g = (gap + float(margin)) / t_safe
-            gates[k] = max(0.0, min(1.0, g))
-        return gates
