@@ -502,6 +502,77 @@ def plot_fig3_paired_deltas(mt12_sum: dict, cont_sum: dict):
     print(f"Saved {out_p}")
 
 
+def write_latex_tables(mt12_sum: dict, cont_sum: dict):
+    lines = [
+        r"% Auto-generated from 8-unseen-seed frozen formal benchmarks (seeds 100..107, 100 ep/task)",
+        r"\begin{table}[t]",
+        r"\centering",
+        r"\caption{Frozen zero-patch benchmark on \textbf{Hard MT12} (8 fresh unseen seeds \texttt{100--107}, 100 eval eps/task = 9,600 eps/method).}",
+        r"\label{tab:hard12_frozen}",
+        r"\resizebox{\linewidth}{!}{%",
+        r"\begin{tabular}{lccccccc}",
+        r"\toprule",
+        r"Method & Seeds & ODE (\%) & SDE (\%) & C0 (95.8T) & C1 (46.0T) & C2 (93.0T) & $\Delta$ODE ($p_{\text{boot}}$) \\",
+        r"\midrule",
+    ]
+    order_m = [
+        "fc_mopd_clean", "A3_clean_wk_in_ppo", "G2_mopd_env_ppo", "A3_clean_monotone",
+        "G1_velocity_mopd", "G4_reopd", "seq_distill_rl", "pure_rl", "A2_clean_tail3",
+    ]
+    for m in order_m:
+        if m not in mt12_sum:
+            continue
+        r = mt12_sum[m]
+        bold = m == "fc_mopd_clean"
+        name = LABELS_MT12[m].replace("β", r"$\beta$").replace("×", r"$\times$").replace("→", r"$\to$").replace("_", r"\_")
+        if bold:
+            name = r"\textbf{" + name + "}"
+        ode_s = f"{r['ode_mean']:.2f} $\\pm$ {r['ode_std']:.2f}"
+        sde_s = f"{r['sde_mean']:.2f} $\\pm$ {r['sde_std']:.2f}"
+        if bold:
+            ode_s = r"\textbf{" + ode_s + "}"
+            sde_s = r"\textbf{" + sde_s + "}"
+        d_str = "---" if r["paired_ode"] is None else f"+{r['paired_ode']['mean_diff']:.2f} ({r['paired_ode']['p_boot']:.4f})"
+        lines.append(f"{name} & {r['n']} & {ode_s} & {sde_s} & {r['c0_mean']:.1f} & {r['c1_mean']:.1f} & {r['c2_mean']:.1f} & {d_str} \\\\")
+    lines += [
+        r"\bottomrule",
+        r"\end{tabular}}",
+        r"\end{table}",
+        "",
+        r"\begin{table}[t]",
+        r"\centering",
+        r"\caption{Zero-fake-threshold \textbf{Continual Multi-Domain Expansion} (C2[93\%]+C1[46\%] $\to$ +C0[95.8\%], 100\% real teacher SRs, 8 unseen seeds \texttt{100--107}).}",
+        r"\label{tab:continual_frozen}",
+        r"\resizebox{\linewidth}{!}{%",
+        r"\begin{tabular}{lccccccc}",
+        r"\toprule",
+        r"Method & Final ODE (\%) & Final SDE (\%) & StgB AUC (\%) & C2 AUC (\%) & C0/C1/C2 & $\Delta$ODE ($p_{\text{boot}} / p_{\text{wil}}$) \\",
+        r"\midrule",
+    ]
+    for m in ["reversible_dual", "fixed_beta", "monotone_dual", "global_anneal_reopd"]:
+        if m not in cont_sum:
+            continue
+        r = cont_sum[m]
+        bold = m == "reversible_dual"
+        name = LABELS_CONT[m].replace("β", r"$\beta$")
+        if bold:
+            name = r"\textbf{" + name + "}"
+        ode_s = f"{r['ode_mean']:.2f} $\\pm$ {r['ode_std']:.2f}"
+        sde_s = f"{r['sde_mean']:.2f} $\\pm$ {r['sde_std']:.2f}"
+        if bold:
+            ode_s = r"\textbf{" + ode_s + "}"
+            sde_s = r"\textbf{" + sde_s + "}"
+        d_str = "---" if r["paired_ode"] is None else f"+{r['paired_ode']['mean_diff']:.2f} ({r['paired_ode']['p_boot']:.4f}/{r['paired_ode']['p_wilcoxon']:.4f})"
+        lines.append(
+            f"{name} & {ode_s} & {sde_s} & {r['stgb_auc_mean']:.2f} & {r['c2_auc_mean']:.1f} & "
+            f"{r['c0_mean']:.1f}/{r['c1_mean']:.1f}/{r['c2_mean']:.1f} & {d_str} \\\\"
+        )
+    lines += [r"\bottomrule", r"\end{tabular}}", r"\end{table}"]
+    tex_p = OUT_DIR / "table_frozen_8seed.tex"
+    tex_p.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(f"Saved {tex_p}")
+
+
 def main():
     mt12_data = load_hard12()
     cont_data = load_continual()
@@ -511,6 +582,7 @@ def main():
     plot_fig1_hard12(mt12_data, mt12_sum)
     plot_fig2_continual(cont_data, cont_sum)
     plot_fig3_paired_deltas(mt12_sum, cont_sum)
+    write_latex_tables(mt12_sum, cont_sum)
 
     out_json = OUT_DIR / "frozen_8seed_summary.json"
     out_json.write_text(json.dumps({"hard12": mt12_sum, "continual": cont_sum}, indent=2), encoding="utf-8")

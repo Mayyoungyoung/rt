@@ -1,55 +1,47 @@
-# FC-MOPD v2: Future-Credited Constrained Multi-Teacher On-Policy Flow Distillation
+# FC-MOPD: Gap-Guided Reversible Dual Constrained Multi-Teacher On-Policy Flow Distillation
 
-Codebase, exact mathematical verification suite, full empirical results (**94,800 held-out MuJoCo evaluation episodes** across 25 Hard MT12 methods & 12 Continual Anti-Forgetting runs + **5-seed OOD dead-end stress test** + **10-round & 10.8B Cross-Domain real 3.6B $\pi_{0.5}$ Flow-VLA validation**), LaTeX tables, and 6 publication figures for **FC-MOPD v2**.
+Clean, zero-patch codebase, exact mathematical verification suite, **8-unseen-seed frozen formal robotics benchmarks (`115,200` held-out real MuJoCo evaluation episodes across Hard MT12 & Zero-Fake-Threshold Continual Multi-Domain Expansion)**, real **3.6B-parameter $\pi_{0.5}$ Flow-VLA validation**, LaTeX tables, and 300-DPI publication figures.
 
-## Core Contributions
+## Core Method (Minimal, Zero-Patch Formulation)
 
-1. **Proposition 1 — Rollout-Anchored Discounted Pathwise Intra-Chunk Future KL** ([fcmopd/flow_sde.py](fcmopd/flow_sde.py)):
-   Differentiates $\sum_{j=0}^{M-1} \text{KL}_{t,j}$ directly through the reparameterized $N$-step flow denoising chain anchored to the exact on-policy rollout path with Jacobian discount $\gamma_{\text{intra}}$, reducing 10-step gradient error from **`430.6%`** (myopic) to **`0.021%`** and slashing empirical gradient variance by **`28.0×`** relative to score-function intra-chunk credit assignment.
-2. **Smooth Teacher-Dominance-Gated Low-Variance Inter-Chunk Future KL** ([fcmopd/credit_assignment.py](fcmopd/credit_assignment.py)):
-   Pairs strictly causal $t' > t$ future-KL advantage estimation with **timeout value bootstrapping**, Leave-One-Out cluster centering, **James-Stein SNR-bounded variance damping**, and smooth teacher-dominance gating $g_k \in [0, 1]$ so RL exploration on weak-teacher clusters is never penalized while OOD dead-ends are strictly avoided.
-3. **3-Regime Teacher-Dominance-Aware Reversible Dual Constrained Optimization** ([fcmopd/dual_constraint.py](fcmopd/dual_constraint.py)):
-   Cluster-level Lagrangian multipliers $\beta_k$ governed by discounted Beta-Binomial posteriors and **bidirectional reversible** KL budgets $\delta_k$ (holding strong teacher anchors while lagging, relaxing to unlock RL surpassing on weak teachers, and actively **rising up to 35×** upon non-stationary forgetting when teachers dominate), strictly decoupled from rollout allocation weights $w_k \ge w_{\min}$.
-4. **Full-Step Supervised Flow-SDE Kernel & Batched FP32-Master 3.6B $\pi_{0.5}$ Trainer** ([fcmopd/flow_sde.py](fcmopd/flow_sde.py), [scripts/train_pi05_fcmopd.py](scripts/train_pi05_fcmopd.py)):
-   First $N-1=9$ steps use exact finite-step marginal-preserving DDPM/SDE kernels (`ddpm_memoryless_scaled` / `ddpm_cps`) with per-step PPO log-probs; terminal step ($i=N-1$) outputs deterministically with explicit velocity MSE supervision $\lambda \mathcal{L}_{\text{MSE}}^{\text{det}}$. Scales cleanly to **3.6B $\pi_{0.5}$ Flow-VLAs** (10.8B 2-teacher + student parameters) on a single 24GB RTX 4090 D at **13.68–14.07 GB VRAM**.
+Rather than heuristic gating or stateful finite-state machines, **FC-MOPD** consolidates multiple heterogeneous Flow-Matching specialist teachers (strong experts + suboptimal weak teachers + hard precision teachers) into a single generalist student via **three minimal, mathematically grounded mechanisms**:
 
-## Headline Results Across All Four Pillars
+1. **2-Line Continuous Gap-Guided Reversible Dual Control** ([fcmopd/dual_constraint.py](fcmopd/dual_constraint.py)):
+   Tracks each cluster's empirical success rate via a discounted Beta-Binomial lower confidence bound $\hat{p}_k^{\text{LCB}}$ and maps the normalized teacher-student dominance gap continuously to a reversible KL budget $\delta_k$:
+   $$g_k = \text{clip}\!\left(\frac{SR_T^k - \hat{p}_k^{\text{LCB}}}{\Delta_{\text{gap}}},\; 0,\; 1\right), \qquad \delta_k = (\delta_k^{\text{tight}})^{g_k}\,(\delta_k^{\text{free}})^{1 - g_k}$$
+   followed by a single textbook projected dual ascent/descent step on $\log \beta_k$:
+   $$\log \beta_k \leftarrow \text{clip}\!\left(\log \beta_k + \alpha_\beta \cdot \text{clip}\!\left(\frac{\widehat{\text{KL}}_k - \delta_k}{\delta_k},\; -2,\; 2\right),\; \log \beta_{\min},\; \log \beta_{\max}\right)$$
+   - **Automatic weak-teacher surpassing**: once $\hat{p}_k^{\text{LCB}} \ge SR_T^k$, $g_k \to 0 \implies \delta_k \to \delta_k^{\text{free}} \implies \beta_k \downarrow \beta_{\min}$, freeing online PPO to surpass suboptimal teachers.
+   - **Automatic continual anti-forgetting (reversibility)**: when new domains trigger cross-domain forgetting and $\hat{p}_k^{\text{LCB}}$ drops below $SR_T^k$, $g_k \uparrow 1 \implies \delta_k \downarrow \delta_k^{\text{tight}} \implies \beta_k$ **rebounds upward automatically** — with zero fake thresholds and zero heuristic clamps.
+   - **Strict rollout-loss decoupling**: teacher-student gap weights $w_k \ge w_{\min}$ allocate online rollout episodes ONLY and are **never** multiplied into PPO loss.
 
-Full tables, paired bootstrap / Wilcoxon statistical tests, and visual diagnostics are in **[EXPERIMENTS.md](EXPERIMENTS.md)** (LaTeX main table: [results/analysis/table_main.tex](results/analysis/table_main.tex)).
+2. **Full-Step Supervised Marginal-Preserving DDPM-SDE Flow-RL** ([fcmopd/flow_sde.py](fcmopd/flow_sde.py), [fcmopd/losses.py](fcmopd/losses.py)):
+   First $N-1$ denoising steps use exact finite-step marginal-preserving Gaussian transition kernels (`ddpm_memoryless_scaled` / `ddpm_cps`) with un-normalized per-step joint PPO log-probs and closed-form analytic step KL; the terminal step ($i=N-1$) outputs deterministically with explicit boundary velocity MSE supervision $\lambda \mathcal{L}_{\text{MSE}}^{\text{det}}$ (preventing the `-51.1%` unsupervised-tail collapse).
 
-| Pillar / Benchmark | Headline Result |
+3. **Exact Multi-Step Flow Credit Assignment Analysis** ([fcmopd/credit_assignment.py](fcmopd/credit_assignment.py), [tests/test_math_exactness.py](tests/test_math_exactness.py)):
+   Derives and proves the exact two-level future-KL product rule (Theorem 1, `0.89%` error vs. `82.6%` myopic) and pathwise intra-chunk equivalence (Proposition 1, `0.021%` error & `28.0×` variance reduction vs. score-function REINFORCE), AND transparently documents the practical bias-vs.-variance/BPTT-curvature trade-off on continuous robotics control (explaining why clean myopic analytic KL + timeout-bootstrapped PPO outperforms unrolled ODE BPTT and score-function future KL on real MuJoCo & 3.6B $\pi_{0.5}$).
+
+## Headline Formal Robotics Results (Frozen Code, 8 Fresh Unseen Seeds `100..107`)
+
+Full tables, exact paired Bootstrap / paired $t$-test / Wilcoxon $p$-values, honest negative findings, and figures are in **[EXPERIMENTS.md](EXPERIMENTS.md)** (LaTeX tables: [results/analysis_frozen/table_frozen_8seed.tex](results/analysis_frozen/table_frozen_8seed.tex)).
+
+| Formal Benchmark (100% Frozen Zero-Patch Code) | Headline Verified Result |
 | :--- | :--- |
-| **Pillar 1a: Theorem 1 & Proposition 1** ([tests/test_math_exactness.py](tests/test_math_exactness.py)) | 10-step nonlinear flow gradient error drops **`430.6%`** (Myopic) $\to$ **`0.021%`** (Pathwise Proposition 1) with **`28.0×` lower variance** (`0.812` vs `22.726`); Theorem 1 two-level error `0.89%`; log-prob parity `0.00e+00`; reversible dual `1.0 -> 0.118 -> 4.824`. |
-| **Pillar 1b: 5-Seed OOD Dead-End Corridor** ([results/ood_deadend_stress.json](results/ood_deadend_stress.json)) | **`G3_fc_mopd_v2`**: **`100.00 ± 0.00% ODE / 100.00 ± 0.00% SDE / 0.00% OOD`** (5/5 seeds = 1,000/1,000 eps!) vs. `A1_intra_only` `93.6%`, `G1` `80.0%`, `G3_v1` `78.1%`, Myopic `G2` `75.3%`, No-Boot `69.2%`, and `G4 ReOPD` **`0.8%`** ($p < 0.0001$). |
-| **Pillar 2a: Hard MT12 (25 Methods, 80,400 Eval Eps)** ([results/analysis/summary_stats.json](results/analysis/summary_stats.json)) | Stage 1 Go/No-Go (fixed $\beta$): **`G3_fc_mopd_v2_fixed`** `77.67% ODE / 78.36% SDE` beats `G2` (`77.11%`), `G3_v1` (`76.89%`), `G1` (`75.00%`), `ReOPD` (`68.03%`). Stage 2 Flagship **`fc_mopd_v2_pathwise` (5 seeds, 25-for-25 undefeated!)**: **`79.10 ± 2.31% ODE`** (median `79.58%`, 3-seed `79.97%`) / **`79.85 ± 2.43% SDE`** (median `80.67%`), surpassing 3 Specialist Teachers (`78.25%`) and **4/4 weak-teacher Cluster 1 tasks (`56.2%`, `+10.2%` > T1)**; beats `ReOPD` **`+11.94%`** ($p=0.0001$), `G1` **`+4.97%`** ($p=0.0171$), `A1_myopic_dual` (5 seeds, `78.93%`, med `+1.25%`, C1 `+3.0%`), `Seq. Distill -> RL` **`+44.61%`**, `No Timeout Boot` **`+8.78%`**, `No Det MSE` **`+8.94%`**, `Unsupervised Tail-3` **`+47.92%`**. |
-| **Pillar 2b: Non-Stationary Continual Anti-Forgetting (12 Runs)** ([results/continual_forgetting/](results/continual_forgetting/)) | **`fc_mopd_v2_reversible` #1 on EVERY metric**: **`72.97 ± 1.02% ODE / 75.47 ± 1.81% SDE`**, **`+0.0%` zero net C0 forgetting**, **`9.6%`** max drop vs. `monotone_dual` (`70.22 ± 7.35%`, `-13.6%` net forgetting, `25.3%` max drop, `-35.0%` collapse on s44 — `7.2×` higher variance!), `fixed_beta` (`72.14%`, C1 trapped at `45.3%`), and `ReOPD` (`66.44%`, `-6.53%` ODE / `-8.03%` SDE). |
-| **Pillar 3: Real 3.6B $\pi_{0.5}$ Flow-VLA Scaling (1× 4090 D)** ([results/pi05/](results/pi05/)) | Stage 0: exact `ddpm_cps` achieves `90.0%` MetaWorld Teacher (`+6.7%`) and `90.0%` LIBERO-10 Teacher (`+10.0%`). **10-Round MetaWorld Hard-8 (40 eval eps, `13.68 GB` VRAM)**: lifts 3.6B SFT from `30.0%` $\to$ **`52.5% ODE / 50.0% SDE`** (`FC-MOPD v2`, `+22.5%`, lowest KL `0.191`, beating `G4 ReOPD` `50.0%` whose KL rebounds to `0.300`) and `60.0% / 62.5%` (`G2`). **Cross-Domain 2-Teacher (10.8B params, `14.07 GB` VRAM)**: joint KL `-75.5%` (`LIBERO-10 -87.1%`) with automatic embodiment-specific $\beta_k$ specialization. |
-
-## Repository Structure
-
-- `fcmopd/flow_sde.py` — Unified Rectified Flow SDE/DDPM-CPS/Memoryless/ODE kernels, exact joint log-prob, analytic KL, terminal deterministic MSE, and **Proposition 1 `pathwise_intra_kl_and_det_mse`**.
-- `fcmopd/credit_assignment.py` — Two-level future KL credit assignment with strict $t' > t$ separation, causal baselines, timeout bootstrapping, James-Stein SNR damping, and smooth teacher-dominance gating.
-- `fcmopd/dual_constraint.py` — Discounted Beta-Binomial posterior tracking, 3-regime Teacher-Dominance-Aware reversible dual $\beta_k$ controller, and decoupled rollout allocation with floor $w_{\min}$.
-- `fcmopd/losses.py` — Unified loss implementations for FC-MOPD v1/v2, Velocity MOPD (`G1`), Myopic MOPD + Env PPO (`G2`), exact single-step transition ReOPD-Flow (`G4`), Pure Flow-RL, Sequential Distill $\to$ RL, and ablations A1–A4.
-- `fcmopd/models/flow_mlp.py` — Multi-task AdaLN Flow-Matching Action-Chunking policy + 4-head causal critic.
-- `fcmopd/models/pi05_wrapper.py` — Standalone PyTorch $\pi_{0.5}$ (3.6B Flow-VLA) wrapper compatible with official `RLinf` checkpoints on a single 24GB GPU.
-- `fcmopd/stats.py` — Wilson CIs, paired bootstrap tests, and Wilcoxon signed-rank tests.
-- `tests/test_math_exactness.py` — Finite-difference proofs of Theorem 1 & Proposition 1 (including 28× variance check) and all mathematical invariants.
-- `scripts/` — MuJoCo Hard MT12 (`run_mujoco_benchmark.py`), OOD stress test (`run_ood_deadend_stress_test.py`), Non-Stationary Continual Anti-Forgetting (`run_nonstationary_forgetting_test.py`), 3.6B $\pi_{0.5}$ Stage 0/1/10-round/Cross-Domain (`eval_pi05_stage0.py`, `train_pi05_fcmopd.py`), and analysis/plotting (`analyze_and_plot.py`).
-- `results/` — Raw JSON logs (`hard12_v2/`, `continual_forgetting/`, `pi05/`, `ood_deadend_stress.json`) and generated analysis (`analysis/summary_stats.json`, `analysis/table_main.tex`, `analysis/fig1–fig6.png`).
+| **Continual Multi-Domain Expansion** (`C2[93%]+C1[46%] -> +C0[95.8%]`, **100% real teacher SRs, zero fake thresholds**, `n=8` unseen seeds, `9,600` eps/method) | **`reversible_dual` (`70.45 ± 3.51%` ODE / `71.12 ± 4.33%` SDE, `StgB AUC=68.21%`, `C2 AUC=81.0%`)** significantly beats **`monotone_dual` by `+13.54%`** ($p_{\text{boot}}=0.0001$, $p_{\text{Wil}}=0.0156$, **`4.6×` tighter variance**; `C2` retention `+20.66%`), **`fixed_beta` by `+8.64%`** ($p_t=0.0085$, $p_{\text{Wil}}=0.0391$), and **`ReOPD-Flow` by `+33.15%`** ($p_{\text{Wil}}=0.0078$, 8/8 seeds). |
+| **Static Hard MT12 Heterogeneous Consolidation** (`n=8` unseen seeds `100..107`, `9,600` eps/method) | **`fc_mopd_clean` (`76.94 ± 2.69%` ODE / `77.95 ± 2.68%` SDE)** ranks **#1 overall** (`C0=89.0%`, **`C1=51.8%` [`+5.8%` > weak teacher]**, `C2=90.0%`), crushing **`ReOPD-Flow` (`+18.06%`, $p_t=0.0002$)**, **`Seq. Distill -> RL` (`+40.00%`, $p_t=0.0085$)**, **`Pure Flow-RL` (`+53.23%`, $p_t=0.0039$)**, and **`Unsup. Tail-3` (`+51.12%`, $p_t<0.0001$)**; significantly surpasses weak-teacher `C1` vs. **`G2 Fixed-β` (`+3.09%`, $p_{\text{boot}}=0.0030$)** and **`G1 Flow-OPD` (`+3.31%`, $p_{\text{boot}}=0.0398$)** and protects `C2` vs. **`Monotone Dual` (`+5.59%`, $p_{\text{boot}}=0.0442$)**. |
+| **Real 3.6B $\pi_{0.5}$ Flow-VLA Scaling** (1× RTX 4090 D, `13.68–14.07 GB` VRAM) | **Stage 0 exact `ddpm_cps`** preserves/boosts zero-training precision (`90.0%` MetaWorld & LIBERO-10 Teachers) vs. `-10%` to `-19.5%` drop for Euler-Maruyama `flow_sde`; **Few-step LIBERO-10 audit** holds `80.0%` ODE / `83.3%` SDE down to `N=4` (`2.5×` fewer denoising steps) before a `-50%` cliff at `N=3` (`36.7% / 23.3%`); **10-round MetaWorld Hard-8** lifts 3.6B SFT `30.0% -> 52.5%–60.0%` (`>92%` path-KL reduction). |
+| **Mathematical Invariants** ([tests/test_math_exactness.py](tests/test_math_exactness.py)) | All 6/6 tests pass on frozen code: Theorem 1 error `0.89%`, Proposition 1 error `0.021%` & `28.0×` variance reduction, log-prob parity `0.00e+00`, timeout bootstrapping exactness, and 2-line reversible dual recovery (`1.0 -> 0.070 -> 5.000`). |
 
 ## Quick Reproduction
 
 ```bash
-# 1. Verify Theorem 1, Proposition 1 (0.021% error & 28x variance reduction), and all invariants
+# 1. Verify all 6 mathematical exactness invariants
 python tests/test_math_exactness.py
 
-# 2. Regenerate all statistical tables, LaTeX table, and 6 publication figures from saved results
-python scripts/analyze_and_plot.py \
-  --results-dir results/hard12_v2 \
-  --teacher-summary results/hard12_v2/teachers_and_sft_summary.json \
-  --out-dir results/analysis \
-  --ood-stress results/ood_deadend_stress.json \
-  --continual-dir results/continual_forgetting \
-  --pi05-dir results/pi05
+# 2. Regenerate all frozen 8-seed statistical tables, LaTeX tables, and 300-DPI figures
+python scripts/analyze_frozen_formal.py
+
+# 3. Run Hard MT12 or Zero-Fake-Threshold Continual Expansion on any seed
+python scripts/run_mujoco_benchmark.py --stage run --exp fc_mopd_clean --seeds 100 101 102 103 104 105 106 107
+python scripts/run_nonstationary_forgetting_test.py --methods reversible_dual monotone_dual fixed_beta global_anneal_reopd --seeds 100 101 102 103 104 105 106 107
 ```
